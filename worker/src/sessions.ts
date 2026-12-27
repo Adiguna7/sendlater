@@ -13,7 +13,7 @@ export interface SessionEnv extends GitHubApp {
     USERS: DurableObjectNamespace<UserStore>;
 }
 
-function errorResponse(
+export function errorResponse(
     status: number,
     code: ErrorCode,
     message: string,
@@ -34,12 +34,12 @@ function getBearerToken(request: Request): string | undefined {
 export async function authenticate(
     request: Request,
     env: SessionEnv,
-): Promise<DurableObjectStub<UserStore> | undefined> {
+): Promise<{ user: string; store: DurableObjectStub<UserStore> } | undefined> {
     const token = getBearerToken(request);
     const user = token && getSessionUser(token);
     if (!user) return;
     const store = env.USERS.getByName(user);
-    if (await store.getSession(token)) return store;
+    if (await store.getSession(token)) return { user, store };
 }
 
 export async function signIn(

@@ -4,6 +4,7 @@ export type { DeliveryEnv } from "./deliveries";
 export * from "./github";
 export * from "./issue-comment";
 export * from "./pull-request-review";
+export * from "./scheduled-actions";
 export { authenticate, type SessionEnv } from "./sessions";
 export * from "./storage";
 export * from "./tokens";
