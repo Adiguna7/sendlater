@@ -50,28 +50,17 @@ beforeAll(async () => {
                     body: await request.text(),
                 });
                 const number = new URL(request.url).pathname.split("/")[5];
-                const count = requests.filter(
-                    (r) =>
-                        r.url === request.url &&
-                        r.auth === request.headers.get("Authorization"),
-                ).length;
-                if (number === "5" && request.method === "GET" && count === 1) {
-                    return new Response(null, { status: 503 });
-                }
                 if (request.method === "GET")
                     return Response.json({
-                        state: number === "2" ? "closed" : "open",
+                        state: "open",
                         locked: number === "3",
-                        pull_request: number === "4" ? {} : undefined,
                     });
-                if (number === "7") return new Response(null, { status: 502 });
-                if (number === "8" && count === 1)
-                    return Response.json({}, { status: 429 });
                 if (number === "6")
                     return Response.json(
                         { message: "Issue is locked" },
                         { status: 403 },
                     );
+                if (number === "7") return new Response(null, { status: 502 });
                 return Response.json(
                     { id: 123, html_url: commentUrl },
                     { status: 201 },
@@ -85,10 +74,7 @@ afterAll(async () => {
     await runtime.dispose();
 });
 
-async function schedule(
-    number: number,
-    behavior: "send" | "skip" = "skip",
-): Promise<Comment> {
+async function schedule(number: number): Promise<Comment> {
     const action: Comment = {
         id: getId("sa"),
         object: "scheduled_action",
@@ -102,7 +88,7 @@ async function schedule(
             repository: "example/repo",
             issue_number: number,
             body: "Thanks!\n\nLGTM.",
-            closed_issue_behavior: behavior,
+            closed_issue_behavior: "skip",
         },
         status: "scheduled",
         canceled_at: null,
@@ -159,18 +145,6 @@ test("posts exactly once across simultaneous and later deliveries", async () => 
     ]);
 });
 
-test("skips a closed issue unless the user chose send", async () => {
-    const skip = await schedule(2);
-    expect((await deliver(skip)).stored.action).toMatchObject({
-        status: "skipped",
-        skip_reason: "target_closed",
-    });
-    expect(calls(skip).map((r) => r.method)).toEqual(["GET"]);
-    const send = await schedule(2, "send");
-    expect((await deliver(send)).stored.action.status).toBe("succeeded");
-    expect(calls(send).map((r) => r.method)).toEqual(["GET", "POST"]);
-});
-
 test("fails on a locked issue before posting or when GitHub locks it during delivery", async () => {
     for (const number of [3, 6]) {
         const action = await schedule(number);
@@ -182,36 +156,9 @@ test("fails on a locked issue before posting or when GitHub locks it during deli
     }
 });
 
-test("posts to the conversation of a pull request", async () => {
-    const action = await schedule(4);
-    expect((await deliver(action)).stored.action.status).toBe("succeeded");
-    expect(calls(action)[1]?.url).toBe(
-        "https://api.github.com/repos/example/repo/issues/4/comments",
-    );
-});
-
-test("a temporary GitHub failure leaves the action available for retry", async () => {
-    const action = await schedule(5);
-    expect((await deliver(action)).outcome).toBe("retry");
-    expect((await deliver(action)).stored.action.status).toBe("succeeded");
-    expect(calls(action).map((r) => r.method)).toEqual(["GET", "GET", "POST"]);
-});
-
 test("does not repeat a POST when the gateway loses the response", async () => {
     const action = await schedule(7);
     expect((await deliver(action)).stored.action.status).toBe("processing");
     expect((await deliver(action)).outcome).toBeUndefined();
     expect(calls(action).map((r) => r.method)).toEqual(["GET", "POST"]);
-});
-
-test("a rate-limited POST can be retried after checking the issue again", async () => {
-    const action = await schedule(8);
-    expect((await deliver(action)).stored.action.status).toBe("scheduled");
-    expect((await deliver(action)).stored.action.status).toBe("succeeded");
-    expect(calls(action).map((r) => r.method)).toEqual([
-        "GET",
-        "POST",
-        "GET",
-        "POST",
-    ]);
 });

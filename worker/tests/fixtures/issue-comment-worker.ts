@@ -1,5 +1,5 @@
 import type { ActionOf } from "@sendlater/shared";
-import { deliverIssueComment, GitHubError, type UserStore } from "../../src";
+import { GitHubError, handleIssueComment, type UserStore } from "../../src";
 
 export { UserStore } from "../../src";
 
@@ -11,14 +11,14 @@ export default {
             await store.putAction(action, "message-id");
             return new Response(null, { status: 204 });
         }
-        const outcome = await deliverIssueComment(
-            USERS,
+        const outcome = await handleIssueComment(
+            store,
             {
                 async getToken(user): Promise<string> {
                     return `token-${user}`;
                 },
             },
-            { user: action.user, scheduled_action: action.id },
+            action.id,
         ).catch((error: Error) => {
             if (!(error instanceof GitHubError) || !error.retryable)
                 throw error;

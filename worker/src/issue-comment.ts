@@ -1,4 +1,4 @@
-import type { ActionOf, Delivery, Outcome } from "@sendlater/shared";
+import type { ActionOf, Outcome } from "@sendlater/shared";
 import {
     type GitHubClient,
     GitHubError,
@@ -13,11 +13,11 @@ type Comment = ActionOf<"github_issue_comment">;
 type CommentOutcome = Outcome<"github_issue_comment">;
 type IssuePath = `/repos/${string}/issues/${number}`;
 
-function newIssueCommentHandler(
+function newHandler(
     github: GitHubClient,
 ): Handler<"github_issue_comment", IssuePath> {
     return {
-        async check({
+        async validate({
             github_issue_comment: comment,
         }: Comment): Promise<
             { status: "ready"; context: IssuePath } | CommentOutcome
@@ -34,7 +34,7 @@ function newIssueCommentHandler(
                 return { status: "skipped", skip_reason: "target_closed" };
             return { status: "ready", context: path };
         },
-        async act(
+        async handle(
             { github_issue_comment: { body } }: Comment,
             path: IssuePath,
         ): Promise<CommentOutcome> {
@@ -50,26 +50,25 @@ function newIssueCommentHandler(
     };
 }
 
-export async function deliverIssueComment(
-    users: DurableObjectNamespace<UserStore>,
+export async function handleIssueComment(
+    store: DurableObjectStub<UserStore>,
     tokens: TokenProvider,
-    { user, scheduled_action }: Delivery,
+    scheduledAction: string,
 ): Promise<CommentOutcome | undefined> {
-    const store = users.getByName(user);
-    const claimed = await store.claimIssueComment(scheduled_action);
+    const claimed = await store.claimIssueComment(scheduledAction);
     if (!claimed) return;
     const { action, messageId } = claimed;
     let posting = false;
     let outcome: CommentOutcome;
     try {
         const token = await tokens.getToken(action.user);
-        const handler = newIssueCommentHandler(githubClient(token));
-        const checked = await handler.check(action);
-        if (checked.status === "ready") {
+        const handler = newHandler(githubClient(token));
+        const validated = await handler.validate(action);
+        if (validated.status === "ready") {
             posting = true;
-            outcome = await handler.act(action, checked.context);
+            outcome = await handler.handle(action, validated.context);
         } else {
-            outcome = checked;
+            outcome = validated;
         }
     } catch (error) {
         if (

@@ -74,7 +74,8 @@ from `@sendlater/shared`. Use Unix seconds for timestamps.
 - Verify the QStash signature before calling `validateDelivery`. The delivery
   contains `user` and `scheduled_action`. Load the action with
   `env.USERS.getByName(delivery.user).getAction(delivery.scheduled_action)`.
-- For a verified comment delivery, call `deliverIssueComment(env.USERS, tokens, delivery)`.
+- For a verified comment delivery, call
+  `handleIssueComment(store, tokens, delivery.scheduled_action)` with the same store.
   It claims the due action, checks the conversation, and saves the outcome.
   An empty return means there was no action to run. Temporary failures before posting
   and rate limits restore the schedule for retry. An interrupted delivery or an
