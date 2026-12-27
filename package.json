@@ -11,7 +11,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc -p worker && tsc -p extension",
     "lint": "biome check . && bun run --cwd extension lint",
-    "build": "bun build shared/src/index.ts worker/src/index.ts --outdir dist --target browser && bun run --cwd extension build"
+    "build": "bun build shared/src/index.ts worker/src/index.ts worker/src/worker.ts --outdir dist --target browser --external cloudflare:workers && bun run --cwd extension build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

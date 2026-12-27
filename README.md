@@ -18,17 +18,17 @@ Before it sends, it checks the target again. A closed PR, a review that is alrea
 ## How it works
 
 ```
-Firefox extension ──▶ Worker API ──▶ D1
+Firefox extension ──▶ Worker API ──▶ UserStore (one per user)
                           │          ▲
-                      action ID      │ load action
+                   user + action IDs │ load action
                           ▼          │
                        QStash ──▶ Worker delivery ──▶ GitHub
                                        └────────────▶ ntfy
 ```
 
 1. Sign in with GitHub from Firefox. The extension keeps a sendlater session token.
-2. Schedule a comment or review. The Worker takes the user from the session and saves the action in D1.
-3. QStash sends the action ID to the Worker at the requested time. The Worker checks the target and runs the action as its owner.
+2. Schedule a comment or review. The Worker takes the user from the session and saves the action in that user’s Durable Object.
+3. QStash sends the user and action IDs to the Worker at the requested time. The Worker checks the target and runs the action as its owner.
 
 ## Stack
 
@@ -59,7 +59,7 @@ bun run build
 
 The Firefox MV3 scaffold builds into `extension/dist`. The background and content
 scripts, popup and options page are placeholders for issues #5–7. The Worker
-bundle exports the shared Worker helpers. Issues #2, #10 and #11 add HTTP
+entry point returns 404 until routes are added. Issues #2, #10 and #11 add HTTP
 handlers, GitHub authorization and scheduling.
 
 ## API v1
@@ -67,25 +67,34 @@ handlers, GitHub authorization and scheduling.
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
 from `@sendlater/shared`. Use Unix seconds for timestamps.
 
-- Generate IDs with `getId` and the prefixes `usr`, `ses`, `sa` and `evt`. Use
-  `getId("sl_ses")` for a session token and store only `hashSessionToken(token)`.
+- Generate IDs with `getId` and the prefixes `usr`, `ses`, `sa` and `evt`. Call
+  `store.createSession(expires_at)` to issue a session token.
 - Use `validateAction(input, { maxDelaySeconds })` on create and update. Set the
   scheduling window to match the queue limit. Check `"error" in result` and use
   `error.param` for the field path, for example `github_issue_comment.body`.
 - Verify the QStash signature before calling `validateDelivery`. The delivery
-  contains only `scheduled_action`. Look up the owner and payload in D1.
+  contains `user` and `scheduled_action`. Load the action with
+  `env.USERS.getByName(delivery.user).getAction(delivery.scheduled_action)`.
 - Use `createEvent(action.id, outcome)` for notifications and logs. Keep text
   from comments, reviews and tokens out of errors and cancellation reasons.
 
 ## Worker storage
 
-Run the migration from `worker/` with `bunx wrangler d1 migrations apply sendlater --local`.
-For local development, put a base64-encoded random 32-byte `ENCRYPTION_KEY` in
-`worker/.dev.vars`. Keep the deployed key in a Worker secret.
+Wrangler registers `UserStore` as a SQLite-backed Durable Object through
+`new_sqlite_classes`. Each user ID names one object in `env.USERS`. The object
+uses the key-value API for the user profile, GitHub credentials, sessions
+and actions.
 
-Use `getStorageCipher(env)` to encrypt the GitHub token pair and the entire
-action input, including metadata. Bind the returned buffers to
-`users.github_tokens_encrypted` and `scheduled_actions.payload_encrypted`.
-AES-GCM binds each ciphertext to its owner and each action to its ID.
-`getUserTokenProvider` reads the owner's token and delegates expired tokens
-to the refresh function supplied by the authorization handler.
+For local development, put a base64-encoded random 32-byte `ENCRYPTION_KEY`
+in `worker/.dev.vars` and run `bunx wrangler dev` from `worker/`. Keep the
+deployed key in a Worker secret.
+
+- Route a bearer token with `getSessionUser(token)`. The embedded user ID is
+  untrusted until `store.getSession(token)` finds a matching SHA-256 hash
+  and checks expiry. The raw token is returned only at session creation.
+- AES-GCM binds credentials to the user and each action to its owner and ID.
+  `getUserTokenProvider` delegates expired tokens to the refresh function
+  supplied by the authorization handler.
+- `putAction` writes the encrypted action and its list summary together.
+  `listActions` filters summaries by status, orders them newest first and
+  decrypts only the requested page. The QStash message ID stays internal.

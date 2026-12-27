@@ -3,6 +3,7 @@ import type { ActionOf, ActionType, Outcome } from "@sendlater/shared";
 export * from "./github";
 export * from "./storage";
 export * from "./tokens";
+export * from "./user-store";
 
 export interface Handler<T extends ActionType, Context = void> {
     check(

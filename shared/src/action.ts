@@ -124,7 +124,10 @@ export function validateAction(
 }
 
 const actionId = z.string().regex(/^sa_[a-zA-Z0-9]{24}$/);
-const delivery = z.strictObject({ scheduled_action: actionId });
+const delivery = z.strictObject({
+    scheduled_action: actionId,
+    user: z.string().regex(/^usr_[a-zA-Z0-9]{24}$/),
+});
 export type Delivery = z.infer<typeof delivery>;
 export const validateDelivery = (input: unknown) => validate(delivery, input);
 

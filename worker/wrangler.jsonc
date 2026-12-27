@@ -1,5 +1,9 @@
 {
   "name": "sendlater",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
-  "d1_databases": [{ "binding": "DB", "database_name": "sendlater" }]
+  "durable_objects": {
+    "bindings": [{ "name": "USERS", "class_name": "UserStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserStore"] }]
 }

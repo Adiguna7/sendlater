@@ -1,4 +1,4 @@
-import type { ActionInput } from "@sendlater/shared";
+import type { ScheduledAction } from "@sendlater/shared";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -7,10 +7,15 @@ const ivLength = 12;
 export interface GitHubTokens {
     access_token: string;
     refresh_token: string;
+    access_expires_at: number;
+    refresh_expires_at: number;
 }
 
 export async function hashSessionToken(token: string) {
-    return crypto.subtle.digest("SHA-256", encoder.encode(token));
+    const hash = await crypto.subtle.digest("SHA-256", encoder.encode(token));
+    return Array.from(new Uint8Array(hash), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+    ).join("");
 }
 
 export async function getStorageCipher(env: { ENCRYPTION_KEY: string }) {
@@ -55,9 +60,9 @@ export async function getStorageCipher(env: { ENCRYPTION_KEY: string }) {
             encrypt(`tokens:${user}`, tokens),
         decryptTokens: (user: string, data: ArrayBuffer) =>
             decrypt<GitHubTokens>(`tokens:${user}`, data),
-        encryptAction: (user: string, id: string, action: ActionInput) =>
+        encryptAction: (user: string, id: string, action: ScheduledAction) =>
             encrypt(`action:${user}:${id}`, action),
         decryptAction: (user: string, id: string, data: ArrayBuffer) =>
-            decrypt<ActionInput>(`action:${user}:${id}`, data),
+            decrypt<ScheduledAction>(`action:${user}:${id}`, data),
     };
 }

@@ -1,0 +1,7 @@
+export { UserStore } from "./user-store";
+
+export default {
+    fetch() {
+        return new Response(null, { status: 404 });
+    },
+} satisfies ExportedHandler;
