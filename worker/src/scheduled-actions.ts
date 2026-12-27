@@ -71,7 +71,7 @@ function logEvent(
     console.log(JSON.stringify({ user, event: createEvent(id, change) }));
 }
 
-async function readAction(
+async function getAction(
     request: Request,
 ): Promise<ActionInput | ErrorResponse> {
     return validateAction(await request.json().catch(() => null), {
@@ -80,7 +80,7 @@ async function readAction(
 }
 
 async function create(route: Route): Promise<Response> {
-    const input = await readAction(route.request);
+    const input = await getAction(route.request);
     if ("error" in input) return Response.json(input, { status: 400 });
     const id = getId("sa");
     const messageId = await publish(route, { id, send_at: input.send_at });
@@ -90,7 +90,7 @@ async function create(route: Route): Promise<Response> {
 }
 
 async function update(route: Route, id: string): Promise<Response> {
-    const input = await readAction(route.request);
+    const input = await getAction(route.request);
     if ("error" in input) return Response.json(input, { status: 400 });
     const current = await route.store.getAction(id);
     if (!current) return actionError("action_not_found");
