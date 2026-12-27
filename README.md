@@ -92,6 +92,12 @@ bunx web-ext run --source-dir extension/dist
 The session token stays in `browser.storage.local`. The popup shows the GitHub
 login and "Sign out". An expired session goes back to "Sign in with GitHub".
 
+The background script sends schedule, update, cancel and list requests to
+`/v1/scheduled_actions` with the session token. A 401 reply removes the session
+and asks to sign in again. The popup lists the actions with their status and
+the reason for a skipped or failed action. A scheduled action has Edit, for
+the send time and text, and Cancel.
+
 ## Deliveries
 
 QStash calls `POST /v1/deliveries` at `send_at`. Put the QStash signing keys in

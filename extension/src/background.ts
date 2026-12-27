@@ -1,6 +1,9 @@
 import type {
+    ActionList,
+    ActionQuery,
     ErrorCode,
     ErrorResponse,
+    ScheduledAction,
     Session,
     User,
 } from "@sendlater/shared";
@@ -84,6 +87,58 @@ async function signOut(): Promise<{ ok: true }> {
     return { ok: true };
 }
 
+async function callApi<T>(
+    path: `/${string}`,
+    method: "GET" | "POST",
+    body?: unknown,
+): Promise<T | ErrorResponse> {
+    const session = await getSession();
+    if (!session)
+        return errorResponse(
+            "authentication_required",
+            "Sign in with GitHub to continue.",
+        );
+    try {
+        const response = await fetch(getApiUrl(path), {
+            method,
+            headers: {
+                Authorization: `Bearer ${session.token}`,
+                "Content-Type": "application/json",
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (response.status === 401) {
+            await browser.storage.local.remove("session");
+            return errorResponse(
+                "authentication_required",
+                "Your session expired. Sign in with GitHub again.",
+            );
+        }
+        return (await response.json()) as T | ErrorResponse;
+    } catch {
+        return errorResponse(
+            "validation_failed",
+            "The sendlater API is unavailable. Try again later.",
+        );
+    }
+}
+
+function getActionPath(id: string): `/${string}` {
+    return `/v1/scheduled_actions/${encodeURIComponent(id)}`;
+}
+
+function listActions(
+    query: ActionQuery = {},
+): Promise<ActionList | ErrorResponse> {
+    const search = new URLSearchParams(
+        Object.entries(query).map(([key, value]): [string, string] => [
+            key,
+            String(value),
+        ]),
+    ).toString();
+    return callApi(`/v1/scheduled_actions${search ? `?${search}` : ""}`, "GET");
+}
+
 async function getCurrentUser(): Promise<User | ErrorResponse> {
     const session = await getSession();
     if (!session)
@@ -99,6 +154,24 @@ browser.runtime.onMessage.addListener(
         if (message.type === "sign_in") return signIn();
         if (message.type === "sign_out") return signOut();
         if (message.type === "current_user") return getCurrentUser();
+        if (message.type === "schedule")
+            return callApi<ScheduledAction>(
+                "/v1/scheduled_actions",
+                "POST",
+                message.action,
+            );
+        if (message.type === "update")
+            return callApi<ScheduledAction>(
+                getActionPath(message.id),
+                "POST",
+                message.action,
+            );
+        if (message.type === "cancel")
+            return callApi<ScheduledAction>(
+                `${getActionPath(message.id)}/cancel`,
+                "POST",
+            );
+        if (message.type === "list") return listActions(message.query);
         return undefined;
     },
 );
