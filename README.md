@@ -107,10 +107,11 @@ deployed key in a Worker secret.
 
 ## Scheduled PR reviews
 
-Call `deliverPullRequestReview(env.USERS, tokens, delivery)` after verifying
-the delivery signature. It claims a due review in the owner's store, checks
-GitHub for that user's pending review and saves the outcome. A missing return
-value means no action was claimed.
+Call `handlePullRequestReview(store, tokens, delivery.scheduled_action)` with
+the store from `env.USERS.getByName(delivery.user)` after verifying the delivery
+signature. It skips a store without a user, claims a due review, checks GitHub
+for that user's pending review and saves the outcome. A missing return value
+means no action was claimed.
 
 With `new_commits_behavior: "send"`, the handler counts commits back from the
 PR head to the reviewed commit. If a force-push removed that commit, it counts

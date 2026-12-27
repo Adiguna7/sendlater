@@ -1,4 +1,4 @@
-import type { ActionOf, Delivery, Outcome } from "@sendlater/shared";
+import type { ActionOf, Outcome } from "@sendlater/shared";
 import {
     type GitHubClient,
     GitHubError,
@@ -128,11 +128,11 @@ async function getNewCommitCount(
     }
 }
 
-function newPullRequestReviewHandler(
+function newHandler(
     github: GitHubClient,
 ): Handler<"github_pull_request_review", PullRequestReviewContext> {
     return {
-        async check({
+        async validate({
             github_pull_request_review: review,
         }: PullRequestReviewAction): Promise<
             | { status: "ready"; context: PullRequestReviewContext }
@@ -165,7 +165,7 @@ function newPullRequestReviewHandler(
                 context: { path, reviewId: pending.id, newCommits },
             };
         },
-        async act(
+        async handle(
             { github_pull_request_review: review }: PullRequestReviewAction,
             { path, reviewId, newCommits }: PullRequestReviewContext,
         ): Promise<PullRequestReviewOutcome> {
@@ -192,26 +192,26 @@ function newPullRequestReviewHandler(
     };
 }
 
-export async function deliverPullRequestReview(
-    users: DurableObjectNamespace<UserStore>,
+export async function handlePullRequestReview(
+    store: DurableObjectStub<UserStore>,
     tokens: TokenProvider,
-    { user, scheduled_action }: Delivery,
+    scheduledAction: string,
 ): Promise<PullRequestReviewOutcome | undefined> {
-    const store = users.getByName(user);
-    const claimed = await store.claimPullRequestReview(scheduled_action);
+    if (!(await store.getUser())) return undefined;
+    const claimed = await store.claimPullRequestReview(scheduledAction);
     if (!claimed) return undefined;
     const { action, messageId } = claimed;
     let submitting = false;
     let outcome: PullRequestReviewOutcome;
     try {
         const token = await tokens.getToken(action.user);
-        const handler = newPullRequestReviewHandler(githubClient(token));
-        const checked = await handler.check(action);
-        if (checked.status === "ready") {
+        const handler = newHandler(githubClient(token));
+        const validated = await handler.validate(action);
+        if (validated.status === "ready") {
             submitting = true;
-            outcome = await handler.act(action, checked.context);
+            outcome = await handler.handle(action, validated.context);
         } else {
-            outcome = checked;
+            outcome = validated;
         }
     } catch (error) {
         const github = error instanceof GitHubError ? error : undefined;

@@ -194,6 +194,7 @@ async function scheduleReview(
     pullNumber: number,
     overrides: Partial<Omit<ReviewInput, "repository" | "pull_number">> = {},
     sendAt = 2,
+    withUser = true,
 ): Promise<ScheduledReviewAction> {
     const action: ScheduledReviewAction = {
         id: getId("sa"),
@@ -221,7 +222,9 @@ async function scheduleReview(
         last_error: null,
         result: null,
     };
-    const response = await fetch(await runtime.ready, {
+    const url = new URL(await runtime.ready);
+    if (!withUser) url.searchParams.set("without_user", "");
+    const response = await fetch(url, {
         method: "PUT",
         body: JSON.stringify(action),
     });
@@ -520,6 +523,14 @@ test("ignores delivery before the scheduled time without calling GitHub", async 
         {},
         Math.floor(Date.now() / 1000) + 3600,
     );
+    const receipt = await deliver(action);
+    expect(receipt.outcome).toBeUndefined();
+    expect(receipt.stored.action.status).toBe("scheduled");
+    expect(getCalls(action)).toHaveLength(0);
+});
+
+test("ignores delivery when the store has no user without calling GitHub", async () => {
+    const action = await scheduleReview(999, {}, 2, false);
     const receipt = await deliver(action);
     expect(receipt.outcome).toBeUndefined();
     expect(receipt.stored.action.status).toBe("scheduled");

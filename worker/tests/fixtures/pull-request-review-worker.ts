@@ -1,7 +1,7 @@
 import type { ActionOf } from "@sendlater/shared";
 import {
-    deliverPullRequestReview,
     GitHubError,
+    handlePullRequestReview,
     type UserStore,
 } from "../../src";
 
@@ -13,17 +13,24 @@ export default {
             await request.json<ActionOf<"github_pull_request_review">>();
         const store = USERS.getByName(action.user);
         if (request.method === "PUT") {
+            if (!new URL(request.url).searchParams.has("without_user"))
+                await store.putUser({
+                    id: action.user,
+                    object: "user",
+                    github_login: "octocat",
+                    notification_topic: null,
+                });
             await store.putAction(action, "msg_1");
             return new Response(null, { status: 204 });
         }
-        const outcome = await deliverPullRequestReview(
-            USERS,
+        const outcome = await handlePullRequestReview(
+            store,
             {
                 async getToken(userId: string): Promise<string> {
                     return `token-${userId}`;
                 },
             },
-            { user: action.user, scheduled_action: action.id },
+            action.id,
         ).catch((error: Error): "retry" => {
             if (!(error instanceof GitHubError) || !error.retryable)
                 throw error;
