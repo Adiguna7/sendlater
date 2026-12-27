@@ -22,6 +22,11 @@ interface StoredAction {
     messageId: string | null;
 }
 
+interface ClaimedPullRequestReview {
+    action: ActionOf<"github_pull_request_review"> & { status: "processing" };
+    messageId: string | null;
+}
+
 type StoredSession = Pick<Session, "id" | "expires_at">;
 
 export function getSessionUser(token: string): string | undefined {
@@ -95,6 +100,25 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
 
     async deleteSession(token: string): Promise<boolean> {
         return this.ctx.storage.delete(`session:${await hash(token)}`);
+    }
+
+    claimPullRequestReview(
+        id: string,
+    ): Promise<ClaimedPullRequestReview | undefined> {
+        return this.ctx.blockConcurrencyWhile(async () => {
+            const stored = await this.getAction(id);
+            if (!stored) return undefined;
+            const { action, messageId } = stored;
+            if (
+                action.type !== "github_pull_request_review" ||
+                action.status !== "scheduled" ||
+                action.send_at > Math.floor(Date.now() / 1000)
+            )
+                return undefined;
+            const processing = { ...action, status: "processing" as const };
+            await this.putAction(processing, messageId);
+            return { action: processing, messageId };
+        });
     }
 
     async putAction(
