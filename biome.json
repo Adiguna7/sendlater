@@ -1,4 +1,5 @@
 {
+  "linter": { "rules": { "nursery": { "useExplicitReturnType": "error" } } },
   "formatter": { "useEditorconfig": true },
   "files": {
     "includes": ["**", "!!**/dist", "!!**/.wrangler", "!!**/web-ext-artifacts"]

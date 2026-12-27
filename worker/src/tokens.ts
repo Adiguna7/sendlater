@@ -1,16 +1,16 @@
 import { newGitHubError } from "./github";
 import type { UserStore } from "./user-store";
 
-export interface UserTokenProvider {
+export interface TokenProvider {
     getToken(userId: string): Promise<string>;
 }
 
-export function getUserTokenProvider(
+export function newUserTokenProvider(
     users: DurableObjectNamespace<UserStore>,
     refresh: (userId: string) => Promise<string>,
-): UserTokenProvider {
+): TokenProvider {
     return {
-        async getToken(userId) {
+        async getToken(userId): Promise<string> {
             const tokens = await users.getByName(userId).getTokens();
             if (!tokens)
                 throw newGitHubError(401, "github_reauthorization_required");

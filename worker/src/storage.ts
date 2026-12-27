@@ -11,14 +11,31 @@ export interface GitHubTokens {
     refresh_expires_at: number;
 }
 
-export async function hashSessionToken(token: string) {
-    const hash = await crypto.subtle.digest("SHA-256", encoder.encode(token));
-    return Array.from(new Uint8Array(hash), (byte) =>
+export async function hash(input: string): Promise<string> {
+    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(input));
+    return Array.from(new Uint8Array(digest), (byte) =>
         byte.toString(16).padStart(2, "0"),
     ).join("");
 }
 
-export async function getStorageCipher(env: { ENCRYPTION_KEY: string }) {
+export interface StorageCipher {
+    encryptTokens(user: string, tokens: GitHubTokens): Promise<ArrayBuffer>;
+    decryptTokens(user: string, data: ArrayBuffer): Promise<GitHubTokens>;
+    encryptAction(
+        user: string,
+        id: string,
+        action: ScheduledAction,
+    ): Promise<ArrayBuffer>;
+    decryptAction(
+        user: string,
+        id: string,
+        data: ArrayBuffer,
+    ): Promise<ScheduledAction>;
+}
+
+export async function getStorageCipher(env: {
+    ENCRYPTION_KEY: string;
+}): Promise<StorageCipher> {
     const raw = Uint8Array.from(atob(env.ENCRYPTION_KEY), (char) =>
         char.charCodeAt(0),
     );
@@ -29,7 +46,10 @@ export async function getStorageCipher(env: { ENCRYPTION_KEY: string }) {
         "decrypt",
     ]);
 
-    async function encrypt(context: string, value: unknown) {
+    async function encrypt(
+        context: string,
+        value: unknown,
+    ): Promise<ArrayBuffer> {
         const iv = crypto.getRandomValues(new Uint8Array(ivLength));
         const ciphertext = await crypto.subtle.encrypt(
             { name: "AES-GCM", iv, additionalData: encoder.encode(context) },
@@ -56,13 +76,12 @@ export async function getStorageCipher(env: { ENCRYPTION_KEY: string }) {
     }
 
     return {
-        encryptTokens: (user: string, tokens: GitHubTokens) =>
-            encrypt(`tokens:${user}`, tokens),
-        decryptTokens: (user: string, data: ArrayBuffer) =>
+        encryptTokens: (user, tokens) => encrypt(`tokens:${user}`, tokens),
+        decryptTokens: (user, data) =>
             decrypt<GitHubTokens>(`tokens:${user}`, data),
-        encryptAction: (user: string, id: string, action: ScheduledAction) =>
+        encryptAction: (user, id, action) =>
             encrypt(`action:${user}:${id}`, action),
-        decryptAction: (user: string, id: string, data: ArrayBuffer) =>
+        decryptAction: (user, id, data) =>
             decrypt<ScheduledAction>(`action:${user}:${id}`, data),
     };
 }

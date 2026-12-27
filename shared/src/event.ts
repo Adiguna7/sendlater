@@ -1,4 +1,4 @@
-import type { ActionType, Cancellation, Outcome, ResultByType } from "./action";
+import type { ActionType, Cancellation, Outcome, Result } from "./action";
 import { getId } from "./api";
 
 type Change = Outcome | Cancellation | { status: "scheduled" };
@@ -16,7 +16,7 @@ export type ActionEvent<C extends Change = Change> = C extends Change
       }
     : never;
 
-function eventResult(result: ResultByType[ActionType]) {
+function eventResult(result: Result[ActionType]): Result[ActionType] {
     const { url } = result;
     if ("review_id" in result)
         return {

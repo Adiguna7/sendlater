@@ -7,11 +7,7 @@ import {
     type Session,
     type User,
 } from "@sendlater/shared";
-import {
-    type GitHubTokens,
-    getStorageCipher,
-    hashSessionToken,
-} from "./storage";
+import { type GitHubTokens, getStorageCipher, hash } from "./storage";
 
 type ActionSummary = Pick<ScheduledAction, "id" | "created" | "status">;
 
@@ -22,25 +18,25 @@ interface StoredAction {
 
 type StoredSession = Pick<Session, "id" | "expires_at">;
 
-export function getSessionUser(token: string) {
+export function getSessionUser(token: string): string | undefined {
     return /^sl_ses_[A-Za-z0-9]{24}\.(usr_[A-Za-z0-9]{24})$/.exec(token)?.[1];
 }
 
 export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
     #cipher = getStorageCipher(this.env);
 
-    get #owner() {
+    get #owner(): string {
         const name = this.ctx.id.name;
         if (!name || !/^usr_[A-Za-z0-9]{24}$/.test(name))
             throw new Error("Expected a user ID as the object name.");
         return name;
     }
 
-    getUser() {
+    getUser(): Promise<User | undefined> {
         return this.ctx.storage.get<User>("user");
     }
 
-    async putUser(user: User) {
+    async putUser(user: User): Promise<void> {
         if (user.id !== this.#owner)
             throw new Error("User does not own this store.");
         const { id, object, github_login, notification_topic } = user;
@@ -52,19 +48,19 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
         });
     }
 
-    async putTokens(tokens: GitHubTokens) {
+    async putTokens(tokens: GitHubTokens): Promise<void> {
         const cipher = await this.#cipher;
         const encrypted = await cipher.encryptTokens(this.#owner, tokens);
         await this.ctx.storage.put("tokens", encrypted);
     }
 
-    async getTokens() {
+    async getTokens(): Promise<GitHubTokens | undefined> {
         const encrypted = await this.ctx.storage.get<ArrayBuffer>("tokens");
         if (!encrypted) return;
         return (await this.#cipher).decryptTokens(this.#owner, encrypted);
     }
 
-    deleteTokens() {
+    deleteTokens(): Promise<boolean> {
         return this.ctx.storage.delete("tokens");
     }
 
@@ -73,16 +69,16 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
         if (!user) throw new Error("User not found.");
         const token = `${getId("sl_ses")}.${this.#owner}`;
         const id = getId("ses");
-        await this.ctx.storage.put(`session:${await hashSessionToken(token)}`, {
+        await this.ctx.storage.put(`session:${await hash(token)}`, {
             id,
             expires_at,
         });
         return { id, object: "session", token, expires_at, user };
     }
 
-    async getSession(token: string) {
+    async getSession(token: string): Promise<StoredSession | undefined> {
         if (getSessionUser(token) !== this.#owner) return;
-        const key = `session:${await hashSessionToken(token)}`;
+        const key = `session:${await hash(token)}`;
         const session = await this.ctx.storage.get<StoredSession>(key);
         if (session && session.expires_at <= Math.floor(Date.now() / 1000)) {
             await this.ctx.storage.delete(key);
@@ -91,13 +87,14 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
         return session;
     }
 
-    async deleteSession(token: string) {
-        return this.ctx.storage.delete(
-            `session:${await hashSessionToken(token)}`,
-        );
+    async deleteSession(token: string): Promise<boolean> {
+        return this.ctx.storage.delete(`session:${await hash(token)}`);
     }
 
-    async putAction(action: ScheduledAction, messageId: string | null) {
+    async putAction(
+        action: ScheduledAction,
+        messageId: string | null,
+    ): Promise<void> {
         if (action.user !== this.#owner)
             throw new Error("Action belongs to another user.");
         const cipher = await this.#cipher;
@@ -113,7 +110,11 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
         });
     }
 
-    async getAction(id: string) {
+    async getAction(
+        id: string,
+    ): Promise<
+        { action: ScheduledAction; messageId: string | null } | undefined
+    > {
         const stored = await this.ctx.storage.get<StoredAction>(`action:${id}`);
         if (!stored) return;
         const cipher = await this.#cipher;

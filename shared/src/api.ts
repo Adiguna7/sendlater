@@ -70,8 +70,9 @@ const sessionRequest = z.strictObject({
     redirect_uri: z.url({ protocol: /^https$/ }),
 });
 export type SessionRequest = z.infer<typeof sessionRequest>;
-export const validateSession = (input: unknown) =>
-    validate(sessionRequest, input);
+export const validateSession = (
+    input: unknown,
+): SessionRequest | ErrorResponse => validate(sessionRequest, input);
 
 const userRequest = z.strictObject({
     notification_topic: z
@@ -80,4 +81,5 @@ const userRequest = z.strictObject({
         .nullable(),
 });
 export type UserRequest = z.infer<typeof userRequest>;
-export const validateUser = (input: unknown) => validate(userRequest, input);
+export const validateUser = (input: unknown): UserRequest | ErrorResponse =>
+    validate(userRequest, input);

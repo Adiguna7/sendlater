@@ -4,8 +4,6 @@ Schedule GitHub comments and reviews to be sent later, for example tomorrow at 0
 
 Write your review or comment at night, and it reaches the team in the morning. Nothing runs on your laptop after you schedule.
 
-> **Status:** contract and workspace scaffold. The work is tracked in the [issues](https://github.com/Adiguna7/sendlater/issues) and on the [project board](https://github.com/users/Adiguna7/projects/5).
-
 ## What it does
 
 | Action        | At the send time                                                             |
@@ -93,7 +91,7 @@ deployed key in a Worker secret.
   untrusted until `store.getSession(token)` finds a matching SHA-256 hash
   and checks expiry. The raw token is returned only at session creation.
 - AES-GCM binds credentials to the user and each action to its owner and ID.
-  `getUserTokenProvider` delegates expired tokens to the refresh function
+  `newUserTokenProvider` delegates expired tokens to the refresh function
   supplied by the authorization handler.
 - `putAction` writes the encrypted action and its list summary together.
   `listActions` filters summaries by status, orders them newest first and

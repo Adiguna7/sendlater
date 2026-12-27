@@ -14,7 +14,7 @@ export function newGitHubError(
     status: number,
     code: ErrorCode,
     retryable = false,
-) {
+): GitHubError {
     return new GitHubError(
         {
             type: "api_error",
@@ -27,7 +27,7 @@ export function newGitHubError(
     );
 }
 
-async function responseError(response: Response) {
+async function responseError(response: Response): Promise<GitHubError> {
     const { status, headers } = response;
     if (status >= 500 || status === 408)
         return new GitHubError(null, true, status);
@@ -67,13 +67,23 @@ async function responseError(response: Response) {
 
 type RequestFn = (url: string, init: RequestInit) => Promise<Response>;
 
-export function githubClient(token: string, request: RequestFn = fetch) {
+interface GitHubRequest {
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    body?: unknown;
+}
+
+export type GitHubClient = <T>(
+    path: `/${string}`,
+    options?: GitHubRequest,
+) => Promise<T>;
+
+export function githubClient(
+    token: string,
+    request: RequestFn = fetch,
+): GitHubClient {
     return async function github<T>(
         path: `/${string}`,
-        options: {
-            method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-            body?: unknown;
-        } = {},
+        options: GitHubRequest = {},
     ): Promise<T> {
         let response: Response;
         try {

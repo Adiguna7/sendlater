@@ -41,7 +41,7 @@ const schema = z.discriminatedUnion("type", [
 export type ActionInput = z.infer<typeof schema>;
 export type ActionType = ActionInput["type"];
 
-export interface ResultByType {
+export interface Result {
     github_issue_comment: { comment_id: number; url: string };
     github_pull_request_review: {
         review_id: number;
@@ -52,7 +52,7 @@ export interface ResultByType {
 export type SkipReason =
     "target_closed" | "pending_review_not_found" | "new_commits";
 export type Outcome<T extends ActionType = ActionType> =
-    | { status: "succeeded"; result: ResultByType[T] }
+    | { status: "succeeded"; result: Result[T] }
     | { status: "skipped"; skip_reason: SkipReason }
     | { status: "failed"; last_error: ActionError };
 export type Cancellation = {
@@ -60,10 +60,10 @@ export type Cancellation = {
     canceled_at: number;
     cancellation_reason: string | null;
 };
-type Lifecycle<T extends ActionType> =
+type JobState<T extends ActionType> =
     { status: "scheduled" | "processing" } | Outcome<T> | Cancellation;
 
-interface ActionFields {
+interface Action {
     id: string;
     object: "scheduled_action";
     api_version: typeof API_VERSION;
@@ -83,9 +83,9 @@ type WithDefaults<State> = State extends unknown
     : never;
 
 export type ScheduledAction = {
-    [T in ActionType]: ActionFields &
+    [T in ActionType]: Action &
         Extract<ActionInput, { type: T }> &
-        WithDefaults<Lifecycle<T>>;
+        WithDefaults<JobState<T>>;
 }[ActionType];
 export type ActionOf<T extends ActionType> = Extract<
     ScheduledAction,
@@ -129,7 +129,8 @@ const delivery = z.strictObject({
     user: z.string().regex(/^usr_[a-zA-Z0-9]{24}$/),
 });
 export type Delivery = z.infer<typeof delivery>;
-export const validateDelivery = (input: unknown) => validate(delivery, input);
+export const validateDelivery = (input: unknown): Delivery | ErrorResponse =>
+    validate(delivery, input);
 
 const listQuery = z.strictObject({
     status: z
@@ -155,5 +156,6 @@ const listQuery = z.strictObject({
     starting_after: actionId.optional(),
 });
 export type ActionQuery = z.infer<typeof listQuery>;
-export const validateActionQuery = (input: unknown) =>
-    validate(listQuery, input);
+export const validateActionQuery = (
+    input: unknown,
+): ActionQuery | ErrorResponse => validate(listQuery, input);
