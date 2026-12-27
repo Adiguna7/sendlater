@@ -79,6 +79,26 @@ checks OAuth state before sending the code and redirect URI to
 extension. Each authenticated request renews the session for 90 days.
 `DELETE /v1/sessions/current` revokes the GitHub token and removes the session.
 
+## Deliveries
+
+QStash calls `POST /v1/deliveries` at `send_at`. Put the QStash signing keys in
+`worker/.dev.vars` and in Worker secrets as `QSTASH_CURRENT_SIGNING_KEY` and
+`QSTASH_NEXT_SIGNING_KEY`. A request without a valid signature for its URL
+gets 401.
+
+- A final result (`succeeded`, `skipped`, `failed`) or no action to run gets 200.
+  A temporary error gets 500, so QStash retries only that.
+- Each final result is one JSON log line with the user and the event.
+- Publish with `Upstash-Failure-Callback` set to `/v1/deliveries/failed`. After
+  the last retry, it marks a `scheduled` or `processing` action `failed` with
+  `delivery_failed`.
+
+To send a signed delivery to `bunx wrangler dev`, run from the repo root:
+
+```sh
+bun --env-file=worker/.dev.vars scripts/deliver.ts <user> <scheduled_action>
+```
+
 ## API v1
 
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
@@ -90,9 +110,8 @@ from `@sendlater/shared`. Use Unix seconds for timestamps.
 - Use `validateAction(input, { maxDelaySeconds })` on create and update. Set the
   scheduling window to match the queue limit. Check `"error" in result` and use
   `error.param` for the field path, for example `github_issue_comment.body`.
-- Verify the QStash signature before calling `validateDelivery`. The delivery
-  contains `user` and `scheduled_action`. Load the action with
-  `env.USERS.getByName(delivery.user).getAction(delivery.scheduled_action)`.
+- `POST /v1/deliveries` verifies the QStash signature before calling
+  `validateDelivery`, then runs the handler of the action's `type`.
 - For a verified comment delivery, call
   `handleIssueComment(store, tokens, delivery.scheduled_action)` with the same store.
   It claims the due action, checks the conversation, and saves the outcome.

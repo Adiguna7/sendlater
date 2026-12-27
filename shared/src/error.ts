@@ -10,7 +10,8 @@ export type ErrorCode =
     | "issue_locked"
     | "validation_failed"
     | "body_required"
-    | "rate_limited";
+    | "rate_limited"
+    | "delivery_failed";
 
 export interface ActionError {
     type: "invalid_request_error" | "api_error";

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+    type ActionError,
     type ActionList,
     type ActionOf,
     type ActionQuery,
@@ -142,27 +143,35 @@ export class UserStore extends DurableObject<
     async getAccessToken(actionId: string): Promise<string | null> {
         return this.#withCredentials(async () => {
             const token = await this.#accessToken();
-            if (!token) await this.#failAuthorization(actionId);
+            if (!token)
+                await this.#failAction(actionId, {
+                    type: "api_error",
+                    code: "github_reauthorization_required",
+                    message: "Sign in with GitHub again to schedule actions.",
+                    param: null,
+                });
             return token;
         });
     }
 
-    async #failAuthorization(id: string): Promise<void> {
+    failAction(id: string, lastError: ActionError): Promise<boolean> {
+        return this.ctx.blockConcurrencyWhile(() =>
+            this.#failAction(id, lastError),
+        );
+    }
+
+    async #failAction(id: string, lastError: ActionError): Promise<boolean> {
         const stored = await this.getAction(id);
-        if (!stored) return;
+        if (!stored) return false;
         const { action, messageId } = stored;
         if (action.status !== "scheduled" && action.status !== "processing")
-            return;
+            return false;
         const outcome = {
             status: "failed",
-            last_error: {
-                type: "api_error",
-                code: "github_reauthorization_required",
-                message: "Sign in with GitHub again to schedule actions.",
-                param: null,
-            },
+            last_error: lastError,
         } satisfies Outcome;
         await this.putAction({ ...action, ...outcome }, messageId);
+        return true;
     }
 
     async signOut(token: string): Promise<boolean> {
