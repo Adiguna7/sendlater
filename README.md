@@ -112,6 +112,26 @@ gets 401.
   the last retry, it marks a `scheduled` or `processing` action `failed` with
   `delivery_failed`.
 
+## Release
+
+Deploy only after approval. The production GitHub App callback must equal
+`browser.identity.getRedirectURL()` of the signed extension.
+
+1. From `worker/`, run `bunx wrangler deploy`. The first deploy applies the
+   `v1` migration that creates the `UserStore` SQLite class. Workers logs keep
+   the delivery log lines.
+2. Set the Worker secrets with `bunx wrangler secret put <name>`:
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI`,
+   `ENCRYPTION_KEY`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and
+   `QSTASH_NEXT_SIGNING_KEY`. Changing `ENCRYPTION_KEY` makes stored tokens
+   and actions unreadable.
+3. Build the extension with `SENDLATER_API_URL` set to the Worker URL and
+   `SENDLATER_GITHUB_CLIENT_ID` set to the app client ID.
+4. Sign it as unlisted with `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` set:
+   `bunx web-ext sign --source-dir extension/dist --channel unlisted`.
+5. Install the GitHub App on each repository that sendlater posts to. A user
+   token reaches only the repositories where the app is installed.
+
 ## API v1
 
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
