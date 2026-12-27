@@ -58,7 +58,7 @@ bun test
 ```
 
 The Firefox MV3 scaffold builds into `extension/dist`. The background and content
-scripts, popup and options page are placeholders for issues #5–7. The authentication flow runs in a local
+scripts and popup handle GitHub sign-in. The options page is still a placeholder. The authentication flow runs in a local
 Wrangler instance with two users, isolated storage and simulated GitHub
 responses. It needs no live credentials.
 
@@ -78,6 +78,19 @@ checks OAuth state before sending the code and redirect URI to
 `POST /v1/sessions`. Only the sendlater session token goes back to the
 extension. Each authenticated request renews the session for 90 days.
 `DELETE /v1/sessions/current` revokes the GitHub token and removes the session.
+
+The extension reads two values at build time. Set both before you build, or
+sign-in fails:
+
+```sh
+export SENDLATER_API_URL=https://sendlater.<account>.workers.dev
+export SENDLATER_GITHUB_CLIENT_ID=<GitHub App client ID>
+bun run --cwd extension build
+bunx web-ext run --source-dir extension/dist
+```
+
+The session token stays in `browser.storage.local`. The popup shows the GitHub
+login and "Sign out". An expired session goes back to "Sign in with GitHub".
 
 ## Deliveries
 

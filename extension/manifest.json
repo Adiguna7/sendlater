@@ -13,7 +13,7 @@
     }
   },
   "permissions": ["storage", "notifications", "identity"],
-  "host_permissions": ["https://ntfy.sh/*"],
+  "host_permissions": ["https://ntfy.sh/*", "https://*.workers.dev/*"],
   "background": {
     "scripts": ["background.js"]
   },
@@ -29,6 +29,5 @@
   },
   "action": {
     "default_popup": "popup.html"
-  },
-  "optional_host_permissions": ["https://*.workers.dev/*"]
+  }
 }
