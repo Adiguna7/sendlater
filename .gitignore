@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+web-ext-artifacts/
+.env
+.env.*
+.dev.vars
+*.log
+.DS_Store
