@@ -3,6 +3,7 @@ import type { ActionOf, ActionType, Outcome } from "@sendlater/shared";
 export * from "./github";
 export * from "./issue-comment";
 export * from "./pull-request-review";
+export { authenticate, type SessionEnv } from "./sessions";
 export * from "./storage";
 export * from "./tokens";
 export * from "./user-store";

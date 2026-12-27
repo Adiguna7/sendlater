@@ -54,20 +54,39 @@ bun test
 bun run typecheck
 bun run lint
 bun run build
+bun test
 ```
 
 The Firefox MV3 scaffold builds into `extension/dist`. The background and content
-scripts, popup and options page are placeholders for issues #5–7. The Worker
-entry point returns 404 until routes are added. Issues #2, #10 and #11 add HTTP
-handlers, GitHub authorization and scheduling.
+scripts, popup and options page are placeholders for issues #5–7. The authentication flow runs in a local
+Wrangler instance with two users, isolated storage and simulated GitHub
+responses. It needs no live credentials.
+
+## GitHub sign-in
+
+Register a GitHub App with expiring user tokens and read/write access to Issues
+and Pull requests. Set the callback to the URL from
+`browser.identity.getRedirectURL()`. For local development, set these values in
+`worker/.dev.vars` and run `bunx wrangler dev` from `worker/`.
+
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` come from the GitHub App.
+- `GITHUB_REDIRECT_URI` must match the registered callback exactly.
+- `ENCRYPTION_KEY` is a base64-encoded random 32-byte key.
+
+Keep credentials and the encryption key in Worker secrets. The extension
+checks OAuth state before sending the code and redirect URI to
+`POST /v1/sessions`. Only the sendlater session token goes back to the
+extension. Each authenticated request renews the session for 90 days.
+`DELETE /v1/sessions/current` revokes the GitHub token and removes the session.
 
 ## API v1
 
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
 from `@sendlater/shared`. Use Unix seconds for timestamps.
 
-- Generate IDs with `getId` and the prefixes `usr`, `ses`, `sa` and `evt`. Call
-  `store.createSession(expires_at)` to issue a session token.
+- Use `authenticate(request, env)` to get the session owner's store. Reject
+  missing or expired sessions with `authentication_required`. The numeric
+  GitHub account ID determines the user ID even if the login changes.
 - Use `validateAction(input, { maxDelaySeconds })` on create and update. Set the
   scheduling window to match the queue limit. Check `"error" in result` and use
   `error.param` for the field path, for example `github_issue_comment.body`.
@@ -91,16 +110,14 @@ Wrangler registers `UserStore` as a SQLite-backed Durable Object through
 uses the key-value API for the user profile, GitHub credentials, sessions
 and actions.
 
-For local development, put a base64-encoded random 32-byte `ENCRYPTION_KEY`
-in `worker/.dev.vars` and run `bunx wrangler dev` from `worker/`. Keep the
-deployed key in a Worker secret.
-
 - Route a bearer token with `getSessionUser(token)`. The embedded user ID is
   untrusted until `store.getSession(token)` finds a matching SHA-256 hash
   and checks expiry. The raw token is returned only at session creation.
 - AES-GCM binds credentials to the user and each action to its owner and ID.
-  `newUserTokenProvider` delegates expired tokens to the refresh function
-  supplied by the authorization handler.
+  Create `newUserTokenProvider(env.USERS, delivery.scheduled_action)` for
+  each delivery. The store serializes refresh and saves both rotated tokens
+  together. If authorization has expired or been revoked, it records the
+  action failure with `github_reauthorization_required`. Temporary failures can be retried.
 - `putAction` writes the encrypted action and its list summary together.
   `listActions` filters summaries by status, orders them newest first and
   decrypts only the requested page. The QStash message ID stays internal.

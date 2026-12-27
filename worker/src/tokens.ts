@@ -1,4 +1,4 @@
-import { newGitHubError } from "./github";
+import { GitHubError, newGitHubError } from "./github";
 import type { UserStore } from "./user-store";
 
 export interface TokenProvider {
@@ -7,16 +7,19 @@ export interface TokenProvider {
 
 export function newUserTokenProvider(
     users: DurableObjectNamespace<UserStore>,
-    refresh: (userId: string) => Promise<string>,
+    actionId: string,
 ): TokenProvider {
     return {
         async getToken(userId): Promise<string> {
-            const tokens = await users.getByName(userId).getTokens();
-            if (!tokens)
+            const token = await users
+                .getByName(userId)
+                .getAccessToken(actionId)
+                .catch(() => {
+                    throw new GitHubError(null, true, 502);
+                });
+            if (!token)
                 throw newGitHubError(401, "github_reauthorization_required");
-            if (tokens.access_expires_at <= Math.floor(Date.now() / 1000))
-                return refresh(userId);
-            return tokens.access_token;
+            return token;
         },
     };
 }
