@@ -59,7 +59,7 @@ bun test
 
 The Firefox MV3 scaffold builds into `extension/dist`. The background and content
 scripts, popup and options page are placeholders for issues #5–7. The authentication flow runs in a local
-Wrangler instance with two users, isolated storage and simulated GitHub and ntfy
+Wrangler instance with two users, isolated storage and simulated GitHub
 responses. It needs no live credentials.
 
 ## GitHub sign-in
@@ -117,7 +117,7 @@ and actions.
   Create `newUserTokenProvider(env.USERS, delivery.scheduled_action)` for
   each delivery. The store serializes refresh and saves both rotated tokens
   together. If authorization has expired or been revoked, it records the
-  action failure and sends the event once. Temporary failures can be retried.
+  action failure with `github_reauthorization_required`. Temporary failures can be retried.
 - `putAction` writes the encrypted action and its list summary together.
   `listActions` filters summaries by status, orders them newest first and
   decrypts only the requested page. The QStash message ID stays internal.

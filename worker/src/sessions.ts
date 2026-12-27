@@ -25,7 +25,7 @@ function errorResponse(
     return Response.json(body, { status });
 }
 
-function bearerToken(request: Request): string | undefined {
+function getBearerToken(request: Request): string | undefined {
     return /^Bearer (\S+)$/i.exec(
         request.headers.get("Authorization") ?? "",
     )?.[1];
@@ -35,7 +35,7 @@ export async function authenticate(
     request: Request,
     env: SessionEnv,
 ): Promise<DurableObjectStub<UserStore> | undefined> {
-    const token = bearerToken(request);
+    const token = getBearerToken(request);
     const user = token && getSessionUser(token);
     if (!user) return;
     const store = env.USERS.getByName(user);
@@ -76,7 +76,7 @@ export async function signOut(
     request: Request,
     env: SessionEnv,
 ): Promise<Response> {
-    const token = bearerToken(request);
+    const token = getBearerToken(request);
     const user = token && getSessionUser(token);
     if (!user || !(await env.USERS.getByName(user).signOut(token)))
         return errorResponse(

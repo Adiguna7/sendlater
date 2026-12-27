@@ -7,7 +7,6 @@ export { UserStore };
 const callback = "https://example.extensions.allizom.org/";
 const refreshes = new Set<string>();
 const revoked = new Set<string>();
-const notifications: string[] = [];
 
 function check(ok: unknown, reason: string): asserts ok {
     if (!ok) throw new Error(reason);
@@ -55,10 +54,6 @@ globalThis.fetch = async (input, init): Promise<Response> => {
             (await request.json<{ access_token: string }>()).access_token,
         );
         return new Response(null, { status: 204 });
-    }
-    if (url.href === "https://ntfy.sh/test-topic") {
-        notifications.push(await request.text());
-        return new Response();
     }
     throw new Error("Unexpected external request");
 };
@@ -172,19 +167,10 @@ export default {
             error === "github_reauthorization_required",
             "revoked authorization",
         );
-        await newUserTokenProvider(env.USERS, id)
-            .getToken(bob.user.id)
-            .catch(() => null);
         const action = (await b.getAction(id))?.action;
         check(
             action?.status === "failed" && action.last_error.code === error,
             "failed action",
-        );
-        check(
-            notifications.length === 1 &&
-                notifications[0]?.includes(id) &&
-                !notifications[0].includes("private comment"),
-            "safe notification",
         );
 
         check(

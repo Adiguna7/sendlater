@@ -9,7 +9,6 @@ import {
     type Session,
     type User,
 } from "@sendlater/shared";
-import { notify } from "./notify";
 import { exchangeTokens, type GitHubApp, revokeToken } from "./oauth";
 import { type GitHubTokens, getStorageCipher, hash } from "./storage";
 
@@ -159,8 +158,6 @@ export class UserStore extends DurableObject<
             },
         } satisfies Outcome;
         await this.putAction({ ...action, ...outcome }, messageId);
-        const topic = (await this.getUser())?.notification_topic;
-        this.ctx.waitUntil(notify(topic, id, outcome));
     }
 
     async signOut(token: string): Promise<boolean> {
