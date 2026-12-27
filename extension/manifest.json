@@ -12,16 +12,23 @@
       }
     }
   },
-  "permissions": ["storage", "notifications"],
-  "host_permissions": [
-    "https://qstash.upstash.io/*",
-    "https://*.qstash.upstash.io/*",
-    "https://ntfy.sh/*"
-  ],
-  "background": { "scripts": ["background.js"] },
+  "permissions": ["storage", "notifications", "identity"],
+  "host_permissions": ["https://ntfy.sh/*"],
+  "background": {
+    "scripts": ["background.js"]
+  },
   "content_scripts": [
-    { "matches": ["https://github.com/*"], "js": ["content.js"] }
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["content.js"]
+    }
   ],
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "action": { "default_popup": "popup.html" }
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "optional_host_permissions": ["https://*.workers.dev/*"]
 }

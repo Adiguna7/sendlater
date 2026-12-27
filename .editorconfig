@@ -10,5 +10,5 @@ insert_final_newline = true
 [*.{ts,js}]
 indent_size = 4
 
-[*.json]
+[*.{json,jsonc}]
 indent_size = 2

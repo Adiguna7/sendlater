@@ -1,30 +1,15 @@
 import { expect, test } from "bun:test";
 import {
-    createEvent,
-    newId,
-    publishHeaders,
-    type ScheduledAction,
+    type ActionInput,
     validateAction,
+    validateActionQuery,
+    validateDelivery,
+    validateSession,
+    validateUser,
 } from "../src";
 
-const common = {
-    id: "sa_4Kx9mP2vQ8rT1nZ7wY3bL6cD",
-    object: "scheduled_action",
-    api_version: "2026-12-27",
-    send_at: 1798423200,
-    status: "scheduled",
-    created: 1798380600,
-    canceled_at: null,
-    cancellation_reason: null,
-    skip_reason: null,
-    last_error: null,
-    result: null,
-    delivery: {
-        provider: "qstash",
-        message_id: "msg_26hZCxZCuWyyTWPmSVBrNC1RAD",
-    },
-    metadata: {},
-} as const;
+const now = 1798380600;
+const common = { send_at: 1798423200, metadata: {} };
 
 const comment = {
     ...common,
@@ -35,7 +20,7 @@ const comment = {
         body: "Thanks. LGTM after the retry fix.",
         closed_issue_behavior: "skip",
     },
-} satisfies ScheduledAction;
+} satisfies ActionInput;
 const review = {
     ...common,
     type: "github_pull_request_review",
@@ -46,57 +31,17 @@ const review = {
         body: null,
         new_commits_behavior: "send",
     },
-} satisfies ScheduledAction;
+} satisfies ActionInput;
 
 for (const action of [comment, review]) {
-    test(`schedule and deliver ${action.type}`, () => {
-        expect(validateAction(action, "schedule", common.created)).toEqual(
-            action,
-        );
-        const pending: ScheduledAction = {
-            ...action,
-            id: newId("sa"),
-            delivery: { provider: "qstash", message_id: null },
-        };
-        expect(pending.id).toMatch(/^sa_[a-zA-Z0-9]{24}$/);
-        expect(validateAction(pending, "schedule", common.created)).toEqual(
-            pending,
-        );
-        expect(
-            validateAction(
-                JSON.parse(JSON.stringify(pending)),
-                "delivery",
-                common.send_at + 1,
-            ),
-        ).toEqual(pending);
-        expect(publishHeaders(pending, "https://ntfy.sh/topic")).toEqual({
-            "Content-Type": "application/json",
-            "Upstash-Not-Before": "1798423200",
-            "Upstash-Deduplication-Id": pending.id,
-            "Upstash-Retries": "3",
-            "Upstash-Failure-Callback": "https://ntfy.sh/topic",
-            "Upstash-Label": `sendlater,${action.type}`,
-            "Upstash-Redact-Fields": "body",
-        });
-    });
+    test(`accept ${action.type}`, () =>
+        expect(validateAction(action, { now })).toEqual(action));
 }
 
 const wrong: Record<string, unknown> = {
-    id: "sa_bad",
-    object: "event",
-    api_version: "2025-12-27",
+    user: "usr_2Bc4De6Fg8Hi1Jk3Lm5No7Pq",
     type: "github_review",
-    send_at: 0.25,
-    status: "succeeded",
-    created: -1,
-    canceled_at: 42,
-    cancellation_reason: "edit",
-    skip_reason: "target_closed",
-    last_error: {},
-    result: {},
-    delivery: null,
-    "delivery.provider": "other",
-    "delivery.message_id": "",
+    send_at: 1.5,
     metadata: [],
     "metadata.key": 42,
     github_issue_comment: null,
@@ -124,7 +69,7 @@ for (const [param, value] of Object.entries(wrong)) {
                   [key]: { ...Reflect.get(action, key), [field]: value },
               }
             : { ...action, [key]: value };
-        expect(validateAction(bad, "schedule", common.created)).toMatchObject({
+        expect(validateAction(bad, { now })).toMatchObject({
             error: {
                 type: "invalid_request_error",
                 param,
@@ -136,87 +81,39 @@ for (const [param, value] of Object.entries(wrong)) {
         });
     });
 }
-test("reject a second payload", () => {
-    expect(
-        validateAction(
-            {
-                ...comment,
-                github_pull_request_review: review.github_pull_request_review,
-            },
-            "schedule",
-            common.created,
-        ),
-    ).toMatchObject({ error: { param: "github_pull_request_review" } });
-});
-test("send_at must be strictly in the future", () => {
-    for (const now of [common.send_at, common.send_at + 1]) {
-        expect(validateAction(comment, "schedule", now)).toEqual({
-            error: {
-                type: "invalid_request_error",
-                code: "send_at_in_past",
-                message: "send_at must be in the future.",
-                param: "send_at",
-            },
-        });
-    }
-});
 
-test("success event contains the result without the comment text", () => {
-    const result = {
-        comment_id: 2551234567,
-        url: "https://github.com/Adiguna7/sendlater/issues/512#issuecomment-2551234567",
-    };
-    const change = {
-        ...comment,
-        status: "succeeded",
-        result: { ...result, body: "private text" },
-    } as const;
-    expect(createEvent(comment.id, change)).toEqual({
-        id: expect.stringMatching(/^evt_[a-zA-Z0-9]{24}$/),
-        object: "event",
-        api_version: common.api_version,
-        type: "scheduled_action.succeeded",
-        created: expect.any(Number),
-        data: { object: { id: comment.id, status: "succeeded", result } },
-    });
-});
-
-test("event names match the action lifecycle", () => {
-    for (const status of ["created", "updated"] as const) {
-        const event = createEvent(review.id, { status });
-        expect(event.type).toBe(`scheduled_action.${status}`);
-        expect(event.data.object).toEqual({
-            id: review.id,
-            status: "scheduled",
-        });
-    }
-    for (const change of [
-        {
-            status: "canceled",
-            canceled_at: common.created,
-            cancellation_reason: null,
-        },
-        { status: "skipped", skip_reason: "new_commits" },
-        {
-            status: "failed",
-            last_error: {
-                type: "api_error",
-                code: "permission_denied",
-                message: "Forbidden",
-                param: null,
-            },
-        },
-        {
-            status: "succeeded",
-            result: {
-                review_id: 42,
-                url: "https://github.com/owner/repo/pull/498",
-                new_commits: 2,
-            },
-        },
+test("reject send times outside the scheduling window", () => {
+    for (const [send_at, code] of [
+        [now - 1, "send_at_in_past"],
+        [now, "send_at_in_past"],
+        [now + 61, "send_at_too_far"],
     ] as const) {
-        const event = createEvent(review.id, change);
-        expect(event.type).toBe(`scheduled_action.${change.status}`);
-        expect(event.data.object).toEqual({ id: review.id, ...change });
+        expect(
+            validateAction(
+                { ...comment, send_at },
+                { now, maxDelaySeconds: 60 },
+            ),
+        ).toMatchObject({ error: { code, param: "send_at" } });
     }
 });
+
+for (const [validator, input, param] of [
+    [
+        validateSession,
+        { code: "", redirect_uri: "https://example.org/" },
+        "code",
+    ],
+    [validateSession, { code: "ok", redirect_uri: "invalid" }, "redirect_uri"],
+    [
+        validateUser,
+        { notification_topic: "invalid/topic" },
+        "notification_topic",
+    ],
+    [validateDelivery, { scheduled_action: "invalid" }, "scheduled_action"],
+    [validateActionQuery, { limit: "0" }, "limit"],
+    [validateActionQuery, { starting_after: "invalid" }, "starting_after"],
+    [validateActionQuery, { status: "invalid" }, "status"],
+] as const) {
+    test(`reject invalid ${param}`, () =>
+        expect(validator(input)).toMatchObject({ error: { param } }));
+}

@@ -1,20 +1,6 @@
 import { z } from "zod";
+import { type API_VERSION, type List, validate } from "./api";
 import type { ActionError, ErrorResponse } from "./error";
-
-export const API_VERSION = "2026-12-27";
-
-export function newId<P extends "sa" | "evt">(prefix: P): `${P}_${string}` {
-    const alphabet =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let id = "";
-    while (id.length < 24) {
-        for (const byte of crypto.getRandomValues(new Uint8Array(24))) {
-            if (byte < 248) id += alphabet.charAt(byte % alphabet.length);
-            if (id.length === 24) break;
-        }
-    }
-    return `${prefix}_${id}`;
-}
 
 const repository = z
     .string()
@@ -24,21 +10,7 @@ const body = z.string().regex(/\S/);
 const timestamp = z.int().nonnegative();
 
 const common = {
-    id: z.string().regex(/^sa_[A-Za-z0-9]{24}$/),
-    object: z.literal("scheduled_action"),
-    api_version: z.literal(API_VERSION),
     send_at: timestamp,
-    status: z.literal("scheduled"),
-    created: timestamp,
-    canceled_at: z.null(),
-    cancellation_reason: z.null(),
-    skip_reason: z.null(),
-    last_error: z.null(),
-    result: z.null(),
-    delivery: z.strictObject({
-        provider: z.literal("qstash"),
-        message_id: z.string().regex(/\S/).nullable(),
-    }),
     metadata: z.record(z.string(), z.string()),
 };
 
@@ -66,12 +38,9 @@ const schema = z.discriminatedUnion("type", [
     }),
 ]);
 
-export type ScheduledAction = z.infer<typeof schema>;
-export type ActionType = ScheduledAction["type"];
-export type ActionOf<T extends ActionType> = Extract<
-    ScheduledAction,
-    { type: T }
->;
+export type ActionInput = z.infer<typeof schema>;
+export type ActionType = ActionInput["type"];
+
 export interface ResultByType {
     github_issue_comment: { comment_id: number; url: string };
     github_pull_request_review: {
@@ -94,60 +63,94 @@ export type Cancellation = {
 type Lifecycle<T extends ActionType> =
     { status: "scheduled" | "processing" } | Outcome<T> | Cancellation;
 
-type StateFields = Pick<
-    ScheduledAction,
-    | "status"
-    | "canceled_at"
-    | "cancellation_reason"
-    | "skip_reason"
-    | "last_error"
-    | "result"
->;
+interface ActionFields {
+    id: string;
+    object: "scheduled_action";
+    api_version: typeof API_VERSION;
+    user: string;
+    created: number;
+}
+
+type EmptyState = {
+    canceled_at: null;
+    cancellation_reason: null;
+    skip_reason: null;
+    last_error: null;
+    result: null;
+};
 type WithDefaults<State> = State extends unknown
-    ? State & Omit<StateFields, keyof State>
+    ? State & Omit<EmptyState, keyof State>
     : never;
 
-export type StoredAction = {
-    [T in ActionType]: Omit<ActionOf<T>, keyof StateFields> &
+export type ScheduledAction = {
+    [T in ActionType]: ActionFields &
+        Extract<ActionInput, { type: T }> &
         WithDefaults<Lifecycle<T>>;
 }[ActionType];
-export type ActionStatus = StoredAction["status"];
+export type ActionOf<T extends ActionType> = Extract<
+    ScheduledAction,
+    { type: T }
+>;
+export type ActionStatus = ScheduledAction["status"];
+export type ActionList = List<ScheduledAction>;
 
 export function validateAction(
     input: unknown,
-    phase: "schedule" | "delivery" = "schedule",
-    now = Math.floor(Date.now() / 1000),
-): ScheduledAction | ErrorResponse {
-    const parsed = schema.safeParse(input);
-    if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        if (!issue) throw parsed.error;
-        const path =
-            issue.code === "unrecognized_keys"
-                ? [...issue.path, issue.keys[0]]
-                : issue.path;
-        const param = path.length ? path.join(".") : null;
-        const missingBody = param === "github_issue_comment.body";
+    {
+        now = Math.floor(Date.now() / 1000),
+        maxDelaySeconds,
+    }: { now?: number; maxDelaySeconds?: number } = {},
+): ActionInput | ErrorResponse {
+    const action = validate(schema, input);
+    if ("error" in action) return action;
+    const delay = action.send_at - now;
+    if (
+        delay <= 0 ||
+        (maxDelaySeconds !== undefined && delay > maxDelaySeconds)
+    ) {
         return {
             error: {
                 type: "invalid_request_error",
-                code: missingBody ? "body_required" : "validation_failed",
-                message: missingBody
-                    ? "A comment body is required."
-                    : `Invalid ${param ?? "scheduled_action"}.`,
-                param,
-            },
-        };
-    }
-    if (phase === "schedule" && parsed.data.send_at <= now) {
-        return {
-            error: {
-                type: "invalid_request_error",
-                code: "send_at_in_past",
-                message: "send_at must be in the future.",
                 param: "send_at",
+                code: delay <= 0 ? "send_at_in_past" : "send_at_too_far",
+                message:
+                    delay <= 0
+                        ? "send_at must be in the future."
+                        : "send_at exceeds the scheduling window.",
             },
         };
     }
-    return parsed.data;
+    return action;
 }
+
+const actionId = z.string().regex(/^sa_[a-zA-Z0-9]{24}$/);
+const delivery = z.strictObject({ scheduled_action: actionId });
+export type Delivery = z.infer<typeof delivery>;
+export const validateDelivery = (input: unknown) => validate(delivery, input);
+
+const listQuery = z.strictObject({
+    status: z
+        .enum([
+            "scheduled",
+            "processing",
+            "succeeded",
+            "skipped",
+            "failed",
+            "canceled",
+        ] satisfies ActionStatus[])
+        .optional(),
+    limit: z
+        .union([
+            z
+                .string()
+                .regex(/^[0-9]+$/)
+                .transform(Number),
+            z.number(),
+        ])
+        .pipe(z.int().positive())
+        .optional(),
+    starting_after: actionId.optional(),
+});
+export type ActionQuery = z.infer<typeof listQuery>;
+export const validateActionQuery = (input: unknown) =>
+    validate(listQuery, input);

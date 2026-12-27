@@ -1,4 +1,9 @@
 export type ErrorCode =
+    | "authentication_required"
+    | "action_not_found"
+    | "action_not_editable"
+    | "send_at_too_far"
+    | "github_reauthorization_required"
     | "send_at_in_past"
     | "resource_not_found"
     | "permission_denied"

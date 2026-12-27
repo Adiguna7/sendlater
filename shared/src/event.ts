@@ -1,11 +1,5 @@
-import {
-    type ActionType,
-    API_VERSION,
-    type Cancellation,
-    newId,
-    type Outcome,
-    type ResultByType,
-} from "./action";
+import type { ActionType, Cancellation, Outcome, ResultByType } from "./action";
+import { getId } from "./api";
 
 type Change = Outcome | Cancellation | { status: "scheduled" };
 type EventName<S extends Change["status"]> = S extends "scheduled"
@@ -16,7 +10,6 @@ export type ActionEvent<C extends Change = Change> = C extends Change
     ? {
           id: string;
           object: "event";
-          api_version: typeof API_VERSION;
           type: `scheduled_action.${EventName<C["status"]>}`;
           created: number;
           data: { object: { id: string } & C };
@@ -39,9 +32,8 @@ export function createEvent(
     change: Outcome | Cancellation | { status: "created" | "updated" },
 ): ActionEvent {
     const base = {
-        id: newId("evt"),
+        id: getId("evt"),
         object: "event",
-        api_version: API_VERSION,
         created: Math.floor(Date.now() / 1000),
     } as const;
     switch (change.status) {

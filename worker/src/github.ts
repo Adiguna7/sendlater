@@ -10,7 +10,11 @@ export class GitHubError extends Error {
     }
 }
 
-function githubError(status: number, code: ErrorCode, retryable = false) {
+export function newGitHubError(
+    status: number,
+    code: ErrorCode,
+    retryable = false,
+) {
     return new GitHubError(
         {
             type: "api_error",
@@ -39,15 +43,16 @@ async function responseError(response: Response) {
                 headers.has("Retry-After") ||
                 /rate limit/i.test(message)))
     )
-        return githubError(status, "rate_limited", true);
-    if (status === 404) return githubError(status, "resource_not_found");
+        return newGitHubError(status, "rate_limited", true);
+    if (status === 404) return newGitHubError(status, "resource_not_found");
     if (
         status === 423 ||
         ((status === 403 || status === 422) && /\blocked\b/i.test(message))
     )
-        return githubError(status, "issue_locked");
-    if (status === 401 || status === 403)
-        return githubError(status, "permission_denied");
+        return newGitHubError(status, "issue_locked");
+    if (status === 401)
+        return newGitHubError(status, "github_reauthorization_required");
+    if (status === 403) return newGitHubError(status, "permission_denied");
     if (
         status === 422 &&
         (/body.*(blank|required|missing)/i.test(message) ||
@@ -56,8 +61,8 @@ async function responseError(response: Response) {
                     (e) => e?.field === "body" && e.code === "missing_field",
                 )))
     )
-        return githubError(status, "body_required");
-    return githubError(status, "validation_failed");
+        return newGitHubError(status, "body_required");
+    return newGitHubError(status, "validation_failed");
 }
 
 type RequestFn = (url: string, init: RequestInit) => Promise<Response>;
