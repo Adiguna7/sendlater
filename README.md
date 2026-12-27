@@ -50,6 +50,7 @@ Use Bun 1.5.0 from the repo root.
 
 ```sh
 bun install --frozen-lockfile
+bun test
 bun run typecheck
 bun run lint
 bun run build
@@ -73,6 +74,12 @@ from `@sendlater/shared`. Use Unix seconds for timestamps.
 - Verify the QStash signature before calling `validateDelivery`. The delivery
   contains `user` and `scheduled_action`. Load the action with
   `env.USERS.getByName(delivery.user).getAction(delivery.scheduled_action)`.
+- For a verified comment delivery, call `deliverIssueComment(env.USERS, tokens, delivery)`.
+  It claims the due action, checks the conversation, and saves the outcome.
+  An empty return means there was no action to run. Temporary failures before posting
+  and rate limits restore the schedule for retry. An interrupted delivery or an
+  uncertain POST result leaves the action in `processing`. Check GitHub before
+  manually retrying it to avoid a duplicate comment.
 - Use `createEvent(action.id, outcome)` for notifications and logs. Keep text
   from comments, reviews and tokens out of errors and cancellation reasons.
 
