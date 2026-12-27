@@ -1,5 +1,6 @@
 import type { ActionOf, ActionType, Outcome } from "@sendlater/shared";
 
+export type { DeliveryEnv } from "./deliveries";
 export * from "./github";
 export * from "./issue-comment";
 export * from "./pull-request-review";
