@@ -3,11 +3,16 @@ import {
     type ActionList,
     type ActionQuery,
     getId,
+    type Outcome,
     type ScheduledAction,
     type Session,
     type User,
 } from "@sendlater/shared";
+import { notify } from "./notify";
+import { exchangeTokens, type GitHubApp, revokeToken } from "./oauth";
 import { type GitHubTokens, getStorageCipher, hash } from "./storage";
+
+const sessionLifetime = 90 * 24 * 60 * 60;
 
 type ActionSummary = Pick<ScheduledAction, "id" | "created" | "status">;
 
@@ -22,7 +27,9 @@ export function getSessionUser(token: string): string | undefined {
     return /^sl_ses_[A-Za-z0-9]{24}\.(usr_[A-Za-z0-9]{24})$/.exec(token)?.[1];
 }
 
-export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
+export class UserStore extends DurableObject<
+    GitHubApp & { ENCRYPTION_KEY: string }
+> {
     #cipher = getStorageCipher(this.env);
 
     get #owner(): string {
@@ -48,47 +55,119 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
         });
     }
 
-    async putTokens(tokens: GitHubTokens): Promise<void> {
-        const cipher = await this.#cipher;
-        const encrypted = await cipher.encryptTokens(this.#owner, tokens);
-        await this.ctx.storage.put("tokens", encrypted);
-    }
-
-    async getTokens(): Promise<GitHubTokens | undefined> {
-        const encrypted = await this.ctx.storage.get<ArrayBuffer>("tokens");
-        if (!encrypted) return;
-        return (await this.#cipher).decryptTokens(this.#owner, encrypted);
-    }
-
-    deleteTokens(): Promise<boolean> {
-        return this.ctx.storage.delete("tokens");
-    }
-
-    async createSession(expires_at: number): Promise<Session> {
-        const user = await this.getUser();
-        if (!user) throw new Error("User not found.");
-        const token = `${getId("sl_ses")}.${this.#owner}`;
-        const id = getId("ses");
-        await this.ctx.storage.put(`session:${await hash(token)}`, {
-            id,
-            expires_at,
+    async #withCredentials<T>(operation: () => Promise<T>): Promise<T> {
+        const result = await this.ctx.blockConcurrencyWhile(async () => {
+            try {
+                return { value: await operation() };
+            } catch (error) {
+                return { error };
+            }
         });
-        return { id, object: "session", token, expires_at, user };
+        if ("error" in result) throw result.error;
+        return result.value;
+    }
+
+    async createSession(login: string, tokens: GitHubTokens): Promise<Session> {
+        return this.#withCredentials(async () => {
+            const previous = await this.getUser();
+            const user: User = {
+                id: this.#owner,
+                object: "user",
+                github_login: login,
+                notification_topic: previous?.notification_topic ?? null,
+            };
+            const token = `${getId("sl_ses")}.${this.#owner}`;
+            const id = getId("ses");
+            const expires_at = Math.floor(Date.now() / 1000) + sessionLifetime;
+            const cipher = await this.#cipher;
+            await this.ctx.storage.put({
+                user,
+                tokens: await cipher.encryptTokens(this.#owner, tokens),
+                [`session:${await hash(token)}`]: { id, expires_at },
+            });
+            return { id, object: "session", token, expires_at, user };
+        });
     }
 
     async getSession(token: string): Promise<StoredSession | undefined> {
         if (getSessionUser(token) !== this.#owner) return;
         const key = `session:${await hash(token)}`;
         const session = await this.ctx.storage.get<StoredSession>(key);
-        if (session && session.expires_at <= Math.floor(Date.now() / 1000)) {
+        if (!session) return;
+        const now = Math.floor(Date.now() / 1000);
+        if (session.expires_at <= now) {
             await this.ctx.storage.delete(key);
             return;
         }
+        session.expires_at = now + sessionLifetime;
+        await this.ctx.storage.put(key, session);
         return session;
     }
 
-    async deleteSession(token: string): Promise<boolean> {
-        return this.ctx.storage.delete(`session:${await hash(token)}`);
+    async #accessToken(): Promise<string | null> {
+        const encrypted = await this.ctx.storage.get<ArrayBuffer>("tokens");
+        if (!encrypted) return null;
+        const cipher = await this.#cipher;
+        const tokens = await cipher.decryptTokens(this.#owner, encrypted);
+        const now = Math.floor(Date.now() / 1000);
+        if (tokens.access_expires_at > now) return tokens.access_token;
+        const next =
+            tokens.refresh_expires_at > now
+                ? await exchangeTokens(this.env, {
+                      grant_type: "refresh_token",
+                      refresh_token: tokens.refresh_token,
+                  })
+                : null;
+        if (!next) {
+            await this.ctx.storage.delete("tokens");
+            return null;
+        }
+        await this.ctx.storage.put(
+            "tokens",
+            await cipher.encryptTokens(this.#owner, next),
+        );
+        return next.access_token;
+    }
+
+    async getAccessToken(actionId: string): Promise<string | null> {
+        return this.#withCredentials(async () => {
+            const token = await this.#accessToken();
+            if (!token) await this.#failAuthorization(actionId);
+            return token;
+        });
+    }
+
+    async #failAuthorization(id: string): Promise<void> {
+        const stored = await this.getAction(id);
+        if (!stored) return;
+        const { action, messageId } = stored;
+        if (action.status !== "scheduled" && action.status !== "processing")
+            return;
+        const outcome = {
+            status: "failed",
+            last_error: {
+                type: "api_error",
+                code: "github_reauthorization_required",
+                message: "Sign in with GitHub again to schedule actions.",
+                param: null,
+            },
+        } satisfies Outcome;
+        await this.putAction({ ...action, ...outcome }, messageId);
+        const topic = (await this.getUser())?.notification_topic;
+        this.ctx.waitUntil(notify(topic, id, outcome));
+    }
+
+    async signOut(token: string): Promise<boolean> {
+        return this.#withCredentials(async () => {
+            if (!(await this.getSession(token))) return false;
+            const access = await this.#accessToken();
+            if (access) await revokeToken(this.env, access);
+            await this.ctx.storage.delete([
+                "tokens",
+                `session:${await hash(token)}`,
+            ]);
+            return true;
+        });
     }
 
     async putAction(

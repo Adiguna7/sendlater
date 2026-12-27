@@ -1,0 +1,16 @@
+{
+  "name": "sendlater-auth-flow",
+  "main": "fixtures/sessions.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "durable_objects": {
+    "bindings": [{ "name": "USERS", "class_name": "UserStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserStore"] }],
+  "vars": {
+    "GITHUB_CLIENT_ID": "test-client",
+    "GITHUB_CLIENT_SECRET": "test-secret",
+    "GITHUB_REDIRECT_URI": "https://example.extensions.allizom.org/",
+    "ENCRYPTION_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  }
+}
