@@ -25,7 +25,7 @@ const deliveryFailed: ActionError = {
     param: null,
 };
 
-async function readSignedBody(
+async function getSignedBody(
     request: Request,
     env: DeliveryEnv,
 ): Promise<string | undefined> {
@@ -80,7 +80,7 @@ function logOutcome(delivery: Delivery, outcome: Outcome): void {
     );
 }
 
-async function runAction(
+async function handleAction(
     store: DurableObjectStub<UserStore>,
     tokens: TokenProvider,
     id: string,
@@ -96,17 +96,17 @@ async function runAction(
     }
 }
 
-export async function deliver(
+export async function handleDelivery(
     request: Request,
     env: DeliveryEnv,
 ): Promise<Response> {
-    const body = await readSignedBody(request, env);
+    const body = await getSignedBody(request, env);
     if (body === undefined) return unauthorized();
     const delivery = validateDelivery(parseDelivery(body));
     if ("error" in delivery) return Response.json(delivery, { status: 400 });
     const id = delivery.scheduled_action;
     try {
-        const outcome = await runAction(
+        const outcome = await handleAction(
             env.USERS.getByName(delivery.user),
             newUserTokenProvider(env.USERS, id),
             id,
@@ -118,11 +118,11 @@ export async function deliver(
     }
 }
 
-export async function failDelivery(
+export async function handleFailDelivery(
     request: Request,
     env: DeliveryEnv,
 ): Promise<Response> {
-    const body = await readSignedBody(request, env);
+    const body = await getSignedBody(request, env);
     if (body === undefined) return unauthorized();
     const delivery = validateDelivery(parseFailureCallback(body));
     if ("error" in delivery) return Response.json(delivery, { status: 400 });

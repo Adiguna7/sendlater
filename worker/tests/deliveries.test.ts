@@ -5,8 +5,8 @@ import {
     getId,
     type ScheduledAction,
 } from "@sendlater/shared";
+import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { signDelivery } from "../../scripts/deliver";
 
 let runtime: Miniflare;
 let origin: URL;
@@ -146,6 +146,27 @@ async function stored(action: ScheduledAction): Promise<ScheduledAction> {
     return (await fetch(url)).json() as Promise<ScheduledAction>;
 }
 
+async function signLikeQStash(
+    body: string,
+    url: string,
+    key: string,
+): Promise<string> {
+    const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(body),
+    );
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ body: Buffer.from(digest).toString("base64url") })
+        .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+        .setIssuer("Upstash")
+        .setSubject(url)
+        .setIssuedAt(now)
+        .setNotBefore(now)
+        .setExpirationTime(now + 300)
+        .setJti(crypto.randomUUID())
+        .sign(new TextEncoder().encode(key));
+}
+
 async function post(
     path: string,
     body: string,
@@ -153,7 +174,8 @@ async function post(
 ): Promise<number> {
     const url = new URL(path, origin).href;
     const headers: Record<string, string> = {};
-    if (key) headers["Upstash-Signature"] = await signDelivery(body, url, key);
+    if (key)
+        headers["Upstash-Signature"] = await signLikeQStash(body, url, key);
     return (await fetch(url, { method: "POST", headers, body })).status;
 }
 

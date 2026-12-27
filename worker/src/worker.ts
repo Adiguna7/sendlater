@@ -1,4 +1,8 @@
-import { type DeliveryEnv, deliver, failDelivery } from "./deliveries";
+import {
+    type DeliveryEnv,
+    handleDelivery,
+    handleFailDelivery,
+} from "./deliveries";
 import { sessionError, signIn, signOut } from "./sessions";
 
 export { UserStore } from "./user-store";
@@ -12,9 +16,9 @@ export default {
             if (path === "/v1/sessions/current" && request.method === "DELETE")
                 return await signOut(request, env);
             if (path === "/v1/deliveries" && request.method === "POST")
-                return await deliver(request, env);
+                return await handleDelivery(request, env);
             if (path === "/v1/deliveries/failed" && request.method === "POST")
-                return await failDelivery(request, env);
+                return await handleFailDelivery(request, env);
             return new Response(null, { status: 404 });
         } catch (error) {
             return sessionError(error);

@@ -93,12 +93,6 @@ gets 401.
   the last retry, it marks a `scheduled` or `processing` action `failed` with
   `delivery_failed`.
 
-To send a signed delivery to `bunx wrangler dev`, run from the repo root:
-
-```sh
-bun --env-file=worker/.dev.vars scripts/deliver.ts <user> <scheduled_action>
-```
-
 ## API v1
 
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
