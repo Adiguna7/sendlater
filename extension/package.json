@@ -10,7 +10,7 @@
     "web-ext": "10.10.0"
   },
   "scripts": {
-    "build": "bun build src/background.ts src/content.ts --outdir dist --target browser --format iife && cp manifest.json options.html popup.html dist/",
+    "build": "bun build src/background.ts src/content.ts src/popup.ts --outdir dist --target browser --format iife --env 'SENDLATER_*' && cp manifest.json options.html popup.html dist/",
     "lint": "bun run build && web-ext lint --source-dir dist"
   }
 }
