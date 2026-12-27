@@ -32,7 +32,9 @@ async function getSession(): Promise<StoredSession | undefined> {
     return session;
 }
 
-async function requestCode(redirectUri: string): Promise<string | undefined> {
+async function getRequestCode(
+    redirectUri: string,
+): Promise<string | undefined> {
     const state = crypto.randomUUID();
     const authorize = new URL("https://github.com/login/oauth/authorize");
     authorize.search = new URLSearchParams({
@@ -52,7 +54,7 @@ async function requestCode(redirectUri: string): Promise<string | undefined> {
 
 async function signIn(): Promise<User | ErrorResponse> {
     const redirectUri = browser.identity.getRedirectURL();
-    const code = await requestCode(redirectUri);
+    const code = await getRequestCode(redirectUri);
     if (!code)
         return errorResponse(
             "validation_failed",
