@@ -1,0 +1,6 @@
+{
+  "formatter": { "indentStyle": "space" },
+  "files": {
+    "includes": ["**", "!!**/dist", "!!**/.wrangler", "!!**/web-ext-artifacts"]
+  }
+}

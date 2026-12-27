@@ -1,0 +1,16 @@
+{
+  "name": "@sendlater/extension",
+  "private": true,
+  "dependencies": {
+    "@sendlater/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "143.0.1",
+    "happy-dom": "21.0.4",
+    "web-ext": "10.10.0"
+  },
+  "scripts": {
+    "build": "bun build src/background.ts src/content.ts --outdir dist --target browser --format iife && cp manifest.json options.html popup.html dist/",
+    "lint": "bun run build && web-ext lint --source-dir dist"
+  }
+}
