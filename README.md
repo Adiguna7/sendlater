@@ -54,7 +54,6 @@ Use Bun 1.5.0 from the repo root.
 bun install --frozen-lockfile
 bun run typecheck
 bun run lint
-bun test
 bun run build
 ```
 
