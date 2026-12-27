@@ -114,23 +114,33 @@ gets 401.
 
 ## Release
 
-Deploy only after approval. The production GitHub App callback must equal
-`browser.identity.getRedirectURL()` of the signed extension.
+A merge to `main` deploys. GitHub Actions runs the checks first, in the
+`production` environment.
 
-1. From `worker/`, run `bunx wrangler deploy`. The first deploy applies the
-   `v1` migration that creates the `UserStore` SQLite class. Workers logs keep
-   the delivery log lines.
-2. Set the Worker secrets with `bunx wrangler secret put <name>`:
-   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI`,
-   `ENCRYPTION_KEY`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and
-   `QSTASH_NEXT_SIGNING_KEY`. Changing `ENCRYPTION_KEY` makes stored tokens
-   and actions unreadable.
-3. Build the extension with `SENDLATER_API_URL` set to the Worker URL and
-   `SENDLATER_GITHUB_CLIENT_ID` set to the app client ID.
-4. Sign it as unlisted with `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` set:
-   `bunx web-ext sign --source-dir extension/dist --channel unlisted`.
-5. Install the GitHub App on each repository that sendlater posts to. A user
-   token reaches only the repositories where the app is installed.
+- `Deploy Worker` runs `wrangler deploy` when `worker/`, `shared/` or the
+  lockfile changes. The first deploy applies the `v1` migration that creates
+  the `UserStore` SQLite class. Workers logs keep the delivery log lines.
+- `Release extension` runs when `extension/`, `shared/` or the lockfile
+  changes. It sets the version to `<major>.<minor>.<run number>`, signs the
+  build as unlisted on addons.mozilla.org and attaches the `.xpi` to a GitHub
+  release.
+
+Set these in the `production` environment of the repository:
+
+- Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+  `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`.
+- Variables: `SENDLATER_API_URL` (the Worker URL) and
+  `SENDLATER_GITHUB_CLIENT_ID` (the GitHub App client ID).
+
+Set the Worker secrets once with `bunx wrangler secret put <name>` from
+`worker/`. Deploys keep them: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
+`GITHUB_REDIRECT_URI`, `ENCRYPTION_KEY`, `QSTASH_TOKEN`,
+`QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`. Changing
+`ENCRYPTION_KEY` makes stored tokens and actions unreadable.
+
+The GitHub App callback must equal `browser.identity.getRedirectURL()` of the
+signed extension. Install the app on each repository that sendlater posts to.
+A user token reaches only the repositories where the app is installed.
 
 ## API v1
 

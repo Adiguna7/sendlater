@@ -1,0 +1,63 @@
+name: Release extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "extension/**"
+      - "shared/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/release-extension.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bunx biome check .
+      - name: Set the version from the run number
+        id: version
+        run: |
+          base=$(jq -r '.version | split(".")[0:2] | join(".")' extension/manifest.json)
+          version="$base.$GITHUB_RUN_NUMBER"
+          jq --arg version "$version" '.version = $version' extension/manifest.json > manifest.json.tmp
+          mv manifest.json.tmp extension/manifest.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and lint
+        run: |
+          : "${SENDLATER_API_URL:?Set the SENDLATER_API_URL variable}"
+          : "${SENDLATER_GITHUB_CLIENT_ID:?Set the SENDLATER_GITHUB_CLIENT_ID variable}"
+          bun run lint
+        working-directory: extension
+        env:
+          SENDLATER_API_URL: ${{ vars.SENDLATER_API_URL }}
+          SENDLATER_GITHUB_CLIENT_ID: ${{ vars.SENDLATER_GITHUB_CLIENT_ID }}
+      - name: Sign as unlisted
+        run: bunx web-ext sign --source-dir dist --channel unlisted --artifacts-dir ../web-ext-artifacts
+        working-directory: extension
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+      - name: Publish the signed build
+        run: >-
+          gh release create "extension-v${{ steps.version.outputs.version }}"
+          web-ext-artifacts/*.xpi
+          --title "Extension ${{ steps.version.outputs.version }}"
+          --notes "Unlisted signed build of ${GITHUB_SHA}."
+        env:
+          GH_TOKEN: ${{ github.token }}
