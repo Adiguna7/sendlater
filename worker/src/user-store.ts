@@ -12,6 +12,11 @@ import { type GitHubTokens, getStorageCipher, hash } from "./storage";
 
 type ActionSummary = Pick<ScheduledAction, "id" | "created" | "status">;
 
+interface ClaimedComment {
+    action: ActionOf<"github_issue_comment"> & { status: "processing" };
+    messageId: string | null;
+}
+
 interface StoredAction {
     encrypted: ArrayBuffer;
     messageId: string | null;
@@ -149,6 +154,23 @@ export class UserStore extends DurableObject<{ ENCRYPTION_KEY: string }> {
             stored.encrypted,
         );
         return { action, messageId: stored.messageId };
+    }
+
+    claimIssueComment(id: string): Promise<ClaimedComment | undefined> {
+        return this.ctx.blockConcurrencyWhile(async () => {
+            const stored = await this.getAction(id);
+            if (!stored) return;
+            const { action, messageId } = stored;
+            if (
+                action.type !== "github_issue_comment" ||
+                action.status !== "scheduled" ||
+                action.send_at > Math.floor(Date.now() / 1000)
+            )
+                return;
+            const processing = { ...action, status: "processing" as const };
+            await this.putAction(processing, messageId);
+            return { action: processing, messageId };
+        });
     }
 
     async listActions({
