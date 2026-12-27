@@ -11,3 +11,5 @@ export interface Handler<T extends ActionType, Context = void> {
     ): Promise<{ status: "ready"; context: Context } | Outcome<T>>;
     act(action: ActionOf<T>, context: Context): Promise<Outcome<T>>;
 }
+
+export { deliverPullRequestReview } from "./pull-request-review";

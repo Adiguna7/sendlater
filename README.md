@@ -96,3 +96,19 @@ deployed key in a Worker secret.
 - `putAction` writes the encrypted action and its list summary together.
   `listActions` filters summaries by status, orders them newest first and
   decrypts only the requested page. The QStash message ID stays internal.
+
+## Scheduled PR reviews
+
+Call `deliverPullRequestReview(env.USERS, tokens, delivery)` after verifying
+the delivery signature. It claims a due review in the owner's store, checks
+GitHub for that user's pending review and saves the outcome. A missing return
+value means no action was claimed.
+
+With `new_commits_behavior: "send"`, the handler counts commits back from the
+PR head to the reviewed commit. If a force-push removed that commit, it counts
+all commits currently on the PR. A rate limit or temporary error before
+submission allows a retry. If the submission result is uncertain, the action
+stays in `processing`. Check GitHub before retrying it manually.
+
+Run `bun test` from the root to exercise delivery in Miniflare with simulated
+GitHub responses.
