@@ -1,10 +1,6 @@
 import { getId, type Session } from "@sendlater/shared";
-import {
-    authenticate,
-    type DeliveryEnv,
-    newUserTokenProvider,
-} from "../../src";
-import worker, { UserStore } from "../../src/worker";
+import { authenticate, newUserTokenProvider } from "../../src";
+import worker, { UserStore, type WorkerEnv } from "../../src/worker";
 
 export { UserStore };
 
@@ -62,7 +58,7 @@ globalThis.fetch = async (input, init): Promise<Response> => {
     throw new Error("Unexpected external request");
 };
 
-async function login(env: DeliveryEnv, code: string): Promise<Session> {
+async function login(env: WorkerEnv, code: string): Promise<Session> {
     const response = await worker.fetch(
         new Request("https://example.org/v1/sessions", {
             method: "POST",
@@ -87,7 +83,7 @@ function logout(token: string): Request {
 }
 
 export default {
-    async fetch(_request: Request, env: DeliveryEnv): Promise<Response> {
+    async fetch(_request: Request, env: WorkerEnv): Promise<Response> {
         const mismatch = await worker.fetch(
             new Request("https://example.org/v1/sessions", {
                 method: "POST",

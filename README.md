@@ -111,12 +111,21 @@ gets 401.
 Import the [contract](https://github.com/Adiguna7/sendlater/issues/1#issuecomment-8117443367)
 from `@sendlater/shared`. Use Unix seconds for timestamps.
 
-- Use `authenticate(request, env)` to get the session owner's store. Reject
-  missing or expired sessions with `authentication_required`. The numeric
-  GitHub account ID determines the user ID even if the login changes.
-- Use `validateAction(input, { maxDelaySeconds })` on create and update. Set the
-  scheduling window to match the queue limit. Check `"error" in result` and use
+- Use `authenticate(request, env)` to get the session owner's `user` and
+  `store`. Reject missing or expired sessions with `authentication_required`.
+  The numeric GitHub account ID determines the user ID even if the login changes.
+- Use `validateAction(input, { maxDelaySeconds })` on create and update. The
+  scheduling window is 7 days, the QStash delay limit. Check `"error" in result` and use
   `error.param` for the field path, for example `github_issue_comment.body`.
+- `/v1/scheduled_actions` creates, gets, updates, cancels and lists the session
+  owner's actions. Another user's action answers `action_not_found` (404). An
+  action that is no longer `scheduled`, or an update after `send_at`, answers
+  `action_not_editable` (409). Each user can make 60 requests per minute,
+  then gets `rate_limited` (429).
+- Create and update publish `{ scheduled_action, user }` to
+  `<origin>/v1/deliveries` with `Upstash-Not-Before` set to `send_at` and the
+  failure callback `<origin>/v1/deliveries/failed`. Update and cancel cancel
+  the previous QStash message. Set `QSTASH_TOKEN` as a Worker secret.
 - `POST /v1/deliveries` verifies the QStash signature before calling
   `validateDelivery`, then runs the handler of the action's `type`.
 - For a verified comment delivery, call

@@ -1,6 +1,5 @@
 import type { ScheduledAction } from "@sendlater/shared";
-import type { DeliveryEnv } from "../../src";
-import worker, { UserStore } from "../../src/worker";
+import worker, { UserStore, type WorkerEnv } from "../../src/worker";
 
 export { UserStore };
 
@@ -27,4 +26,4 @@ export default {
         }
         return worker.fetch(request, env);
     },
-} satisfies ExportedHandler<DeliveryEnv>;
+} satisfies ExportedHandler<WorkerEnv>;

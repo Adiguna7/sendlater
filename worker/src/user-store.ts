@@ -1,9 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import {
     type ActionError,
+    type ActionInput,
     type ActionList,
     type ActionOf,
     type ActionQuery,
+    API_VERSION,
+    type Cancellation,
     getId,
     type Outcome,
     type ScheduledAction,
@@ -14,8 +17,17 @@ import { exchangeTokens, type GitHubApp, revokeToken } from "./oauth";
 import { type GitHubTokens, getStorageCipher, hash } from "./storage";
 
 const sessionLifetime = 90 * 24 * 60 * 60;
+const requestLimit = 60;
+const requestWindow = 60;
 
 type ActionSummary = Pick<ScheduledAction, "id" | "created" | "status">;
+
+export type EditError = "action_not_found" | "action_not_editable";
+
+interface StoredState {
+    action: ScheduledAction;
+    messageId: string | null;
+}
 
 interface ClaimedComment {
     action: ActionOf<"github_issue_comment"> & { status: "processing" };
@@ -38,10 +50,30 @@ export function getSessionUser(token: string): string | undefined {
     return /^sl_ses_[A-Za-z0-9]{24}\.(usr_[A-Za-z0-9]{24})$/.exec(token)?.[1];
 }
 
+function newScheduledAction(
+    input: ActionInput,
+    base: Pick<
+        ScheduledAction,
+        "id" | "object" | "api_version" | "user" | "created"
+    >,
+): ScheduledAction {
+    return {
+        ...input,
+        ...base,
+        status: "scheduled",
+        canceled_at: null,
+        cancellation_reason: null,
+        skip_reason: null,
+        last_error: null,
+        result: null,
+    } as ScheduledAction;
+}
+
 export class UserStore extends DurableObject<
     GitHubApp & { ENCRYPTION_KEY: string }
 > {
     #cipher = getStorageCipher(this.env);
+    #requests = { start: 0, count: 0 };
 
     get #owner(): string {
         const name = this.ctx.id.name;
@@ -225,11 +257,81 @@ export class UserStore extends DurableObject<
         });
     }
 
-    async getAction(
+    takeRequest(): boolean {
+        const now = Math.floor(Date.now() / 1000);
+        if (now - this.#requests.start >= requestWindow)
+            this.#requests = { start: now, count: 0 };
+        this.#requests.count += 1;
+        return this.#requests.count <= requestLimit;
+    }
+
+    updateAction(
         id: string,
-    ): Promise<
-        { action: ScheduledAction; messageId: string | null } | undefined
+        input: ActionInput,
+        messageId: string,
+    ): Promise<StoredState | EditError> {
+        return this.ctx.blockConcurrencyWhile(async () => {
+            const stored = await this.getAction(id);
+            if (!stored) return "action_not_found";
+            const { action } = stored;
+            if (
+                action.status !== "scheduled" ||
+                action.send_at <= Math.floor(Date.now() / 1000)
+            )
+                return "action_not_editable";
+            const { object, api_version, user, created } = action;
+            const next = newScheduledAction(input, {
+                id,
+                object,
+                api_version,
+                user,
+                created,
+            });
+            await this.putAction(next, messageId);
+            return { action: next, messageId: stored.messageId };
+        });
+    }
+
+    async createAction(
+        id: string,
+        input: ActionInput,
+        messageId: string,
+    ): Promise<ScheduledAction> {
+        const action = newScheduledAction(input, {
+            id,
+            object: "scheduled_action",
+            api_version: API_VERSION,
+            user: this.#owner,
+            created: Math.floor(Date.now() / 1000),
+        });
+        await this.putAction(action, messageId);
+        return action;
+    }
+
+    cancelAction(id: string): Promise<
+        | {
+              action: ScheduledAction & Cancellation;
+              messageId: string | null;
+          }
+        | EditError
     > {
+        return this.ctx.blockConcurrencyWhile(async () => {
+            const stored = await this.getAction(id);
+            if (!stored) return "action_not_found";
+            if (stored.action.status !== "scheduled")
+                return "action_not_editable";
+            const canceled = {
+                ...stored.action,
+                status: "canceled",
+                canceled_at: Math.floor(Date.now() / 1000),
+                cancellation_reason: null,
+            } satisfies ScheduledAction;
+            await this.putAction(canceled, stored.messageId);
+            return { action: canceled, messageId: stored.messageId };
+        });
+    }
+
+    async getAction(id: string): Promise<StoredState | undefined> {
         const stored = await this.ctx.storage.get<StoredAction>(`action:${id}`);
         if (!stored) return;
         const cipher = await this.#cipher;
@@ -262,7 +364,7 @@ export class UserStore extends DurableObject<
         status,
         limit,
         starting_after,
-    }: ActionQuery = {}): Promise<ActionList> {
+    }: ActionQuery = {}): Promise<ActionList | undefined> {
         const summaries = await this.ctx.storage.list<ActionSummary>({
             prefix: "summary:",
         });
@@ -273,8 +375,7 @@ export class UserStore extends DurableObject<
             starting_after === undefined
                 ? 0
                 : entries.findIndex((entry) => entry.id === starting_after) + 1;
-        if (starting_after !== undefined && !start)
-            throw new Error("Invalid starting_after.");
+        if (starting_after !== undefined && !start) return;
         const matches = entries
             .slice(start)
             .filter((entry) => !status || entry.status === status);
